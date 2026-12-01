@@ -1,0 +1,70 @@
+// What the views share: the person's settings, where ticket workspaces live, and running the bin/ scripts
+// and the system's opener, clipboard and editor on macOS, Linux and Windows.
+import { appHome, home, exec, readTextFile, panes, window } from "herdr";
+import * as fs from "fs/promises";
+
+export const isWindows = () => window()?.platform === "windows";
+const isLinux = () => window()?.platform === "linux";
+
+// Forward slashes, "~" expanded, no trailing slash: Windows hands out C:\… paths, the code compares C:/….
+export const path = (p) => (p ?? "").trim().replace(/\\/g, "/").replace(/^~(?=\/|$)/, home().replace(/\\/g, "/")).replace(/\/$/, "");
+export const json = async (f) => { try { return JSON.parse((await readTextFile(f)) ?? "null") ?? {}; } catch { return {}; } };
+export const settings = () => json(`${appHome()}/data/space-profiles/settings.json`);
+const isAbsolute = (p) => /^([\/~]|[A-Za-z]:[\\/])/.test(p);
+
+// Where ticket workspaces live: each profile's herdr.json "worktree" (true: <folder>/worktrees).
+export async function worktreeDirs() {
+  const workspace = path((await settings()).workspace);
+  if (!workspace) return [];
+  const dirs = new Set();
+  for (const n of await fs.readdir(`${workspace}/profiles`).catch(() => [])) {
+    const h = await json(`${workspace}/profiles/${n}/herdr.json`);
+    const folder = path(h.folder) || workspace;
+    if (h.worktree === true) dirs.add(`${folder}/worktrees`);
+    else if (typeof h.worktree === "string" && h.worktree) dirs.add(isAbsolute(h.worktree) ? path(h.worktree) : `${folder}/${h.worktree}`);
+  }
+  return [...dirs];
+}
+
+// The ticket workspace a space's terminals are in: <worktrees>/<KEY>-<slug>, or null.
+export async function spaceWorkspace(space) {
+  const dirs = await worktreeDirs(), tabs = new Set((space?.tabs ?? []).map((t) => t.id));
+  for (const p of panes().filter((p) => tabs.has(p.tab) && p.cwd)) {
+    const cwd = path(p.cwd), d = dirs.find((d) => cwd.startsWith(d + "/"));
+    if (d) return `${d}/${cwd.slice(d.length + 1).split("/")[0]}`;
+  }
+  return null;
+}
+
+export const bin = (name) => `${appHome()}/mods/space-profiles/bin/${name}`;
+
+// Windows runs no script by its #! line: bash goes first, Git for Windows' unless settings "bash" names another.
+async function bash() {
+  return (await settings()).bash || "C:/Program Files/Git/bin/bash.exe";
+}
+export async function scriptArgv(name, ...args) {
+  return isWindows() ? [await bash(), bin(name), ...args] : [bin(name), ...args];
+}
+export async function runScript(name, args, options) {
+  const [command, ...rest] = await scriptArgv(name, ...args);
+  return exec(command, rest, options);
+}
+export async function shellArgv(command) {
+  return isWindows() ? [await bash(), "-c", command] : ["sh", "-c", command];
+}
+
+// rundll32 hands the URL to the default browser without cmd re-reading its & and ? characters.
+export const openUrl = (url) => url && (isWindows() ? exec("rundll32", ["url.dll,FileProtocolHandler", url])
+  : exec(isLinux() ? "xdg-open" : "open", [url])).catch(() => null);
+
+export function copyText(text) {
+  if (isWindows()) return exec("powershell", ["-NoProfile", "-Command", `Set-Clipboard -Value '${text.replace(/'/g, "''")}'`]).catch(() => null);
+  const to = isLinux() ? "{ wl-copy 2>/dev/null || xclip -selection clipboard; }" : "pbcopy";
+  return exec("sh", ["-c", `printf %s "$1" | ${to}`, "_", text]).catch(() => null);
+}
+
+// VS Code: macOS by its app name; elsewhere its `code` launcher (on Windows a .cmd, so through cmd).
+export function openInVsCode(target) {
+  if (isWindows()) return exec("cmd", ["/c", "code", target.replace(/\//g, "\\")]).catch(() => null);
+  return exec(isLinux() ? "code" : "open", isLinux() ? [target] : ["-a", "Visual Studio Code", target]).catch(() => null);
+}

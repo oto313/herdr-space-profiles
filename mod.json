@@ -1,0 +1,5 @@
+{
+  "place": "none",
+  "title": "Ticket spaces",
+  "palette": [{ "title": "Remove ticket workspace", "command": "space-profiles.teardown", "words": "teardown worktree delete close ticket" }]
+}

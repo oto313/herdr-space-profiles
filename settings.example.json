@@ -1,0 +1,13 @@
+{
+  "workspace": "~/repos/my-workspace",
+  "jira": {
+    "site": "example.atlassian.net",
+    "user": "you@example.com",
+    "keychainService": "jira-api-token"
+  },
+  "stash": {
+    "host": "stash.example.com",
+    "context": "default",
+    "bots": ["ci-bot"]
+  }
+}
