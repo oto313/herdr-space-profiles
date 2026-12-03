@@ -41,7 +41,7 @@ export class SpaceTemplates {
               return {
               id: n, label: askTicket ? `${n}…` : n,
               go: askTicket
-                ? () => openOverlay({ mod: "space-profiles", kind: "dialog", width: 440, height: 230, props: { role: "ticket-key", template: n, args } })
+                ? () => openOverlay({ mod: "space-profiles", kind: "dialog", width: 560, height: 520, props: { role: "ticket-key", template: n, args } })
                 : () => run("space.new", { name: n, ...args }) }; }),
             { id: "blank", label: "Blank space", go: () => run("space.new") }];
   }

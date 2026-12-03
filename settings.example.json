@@ -8,6 +8,21 @@
   "stash": {
     "host": "stash.example.com",
     "context": "default",
-    "bots": ["ci-bot"]
+    "bots": [
+      "ci-bot"
+    ]
+  },
+  "tickets": {
+    "groups": [
+      {
+        "name": "Mine",
+        "jql": "assignee = currentUser() AND statusCategory != Done"
+      },
+      {
+        "name": "My team",
+        "jql": "labels = my-team AND statusCategory != Done"
+      }
+    ],
+    "recent": true
   }
 }

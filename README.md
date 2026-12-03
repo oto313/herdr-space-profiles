@@ -12,6 +12,15 @@ Spaces started from workspace profiles, and their ticket workspaces, in one mod.
 | `repos` | the `Repo:` picker: points the Git and Files panels at a repo, opens it in VS Code |
 | `teardown` | "Remove ticket workspace" |
 
+## OpenRig
+
+When OpenRig is installed (its `rig` layout exists in `layouts/`), the sidebar keeps OpenRig's Rig view to the
+spaces you choose. Turn it on or off for the shown space with the palette's **OpenRig in this space**; such a space
+shows a `rig` mark in the sidebar, and clicking the mark turns it off. Entering one of those spaces switches to the
+`rig` layout, and entering any other space switches back to the layout you had before. Only a change of space
+switches the layout: one you pick by hand stays until you move to another space. Until you choose, a space named
+`OpenRig` counts as chosen. `"openrig": { "enabled": false }` in settings turns the switching off.
+
 ## Dependencies
 
 | Tool | Needed for | Required |
@@ -42,7 +51,7 @@ Each person's own settings; the mod folder holds none, so it can be copied as is
 | `AGENTS.md` | appended to Claude's system prompt |
 | `settings.json` | `--settings` |
 | `skills/` | loaded as a plugin (`<name>-workspace:<skill>`) |
-| `mcp.json` | `--mcp-config` (standard `{ "mcpServers": … }`) |
+| `mcp.json` | `--mcp-config` (standard `{ "mcpServers": … }`), servers only this profile uses |
 | `herdr.json` | the Herdr options below |
 
 `herdr.json`:
@@ -50,8 +59,11 @@ Each person's own settings; the mod folder holds none, so it can be copied as is
 - `worktree` (bool or path): with a ticket, a git worktree of the workspace in `<workspace>/worktrees` (or the path),
   `<KEY>-<summary>`, every repo of its `repositories.yaml` on `feature/<KEY>-…` (`bugfix/…` for a Bug), checked out
   in a split under Claude. Removed with the palette's "Remove ticket workspace".
-- `strictMcp` (bool): the servers in `mcp.json` are the only ones (drops claude.ai connectors too); else they are added.
+- `mcp` (list of names): MCP servers taken from `<workspace>/mcp.json`, the catalog shared by all profiles
+  (`{ "mcpServers": … }`); a name missing there is reported and skipped.
+- `strictMcp` (bool): the servers from `mcp` and `mcp.json` are the only ones (drops claude.ai connectors too); else they are added.
 - `folder` (path): start somewhere other than the workspace.
 
 ## bin/
-`claude-space` (the launcher), `claude-ticket` (Jira → `~/.claude/tickets/<KEY>.md`), `ticket-workspace` (worktrees).
+`claude-space` (the launcher), `claude-ticket` (Jira → `~/.claude/tickets/<KEY>.md`), `ticket-workspace` (worktrees),
+`ticket-search` (the ticket dialog's suggestions and autocomplete: your open and recently viewed tickets, or a Jira search).

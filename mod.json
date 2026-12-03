@@ -1,5 +1,6 @@
 {
   "place": "none",
   "title": "Ticket spaces",
-  "palette": [{ "title": "Remove ticket workspace", "command": "space-profiles.teardown", "words": "teardown worktree delete close ticket" }]
+  "palette": [{ "title": "Remove ticket workspace", "command": "space-profiles.teardown", "words": "teardown worktree delete close ticket" },
+    { "title": "OpenRig in this space", "command": "space-profiles.openrig", "words": "openrig rig agents kernel layout toggle show hide" }]
 }

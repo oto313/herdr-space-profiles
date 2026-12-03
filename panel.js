@@ -4,7 +4,7 @@
 // "ticket" in the "panel-body" stack), opened from the tab bar's Ticket button or by clicking the chip.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { theme, run, spaces, shared, props, checking } from "herdr";
+import { theme, run, spaces, shared, props, checking, layout } from "herdr";
 import { ticketOf, load, isLoading, summary, ciColor, openUrl, copy } from "./panel-data.js";
 import { scriptArgv, shellArgv } from "./lib.js";
 
@@ -13,6 +13,8 @@ const ago = (at) => {
   const s = Math.round((Date.now() - at) / 1000);
   return s < 60 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
 };
+const find = (node, id) => node?.id === id ? node : (node?.children ?? []).reduce((hit, c) => hit ?? find(c, id), null);
+const REFRESH_ICON = "mods/git-graph/icons/refresh.svg";
 const showPanel = () => { run("layout.select", { stack: "panel-body", child: "ticket" }); run("layout.show", { id: "panel" }); };
 
 export class TicketPanel {
@@ -44,6 +46,13 @@ export class TicketPanel {
     const data = entry?.key === key ? entry : null;
     // Never seen this space: load it (once; load() ignores repeats while it runs).
     if (key && !data && !isLoading(space.id) && !checking()) this.refresh(cx, space.id, key);
+    // Opening the Ticket panel, or switching spaces while it is open, reloads the shown ticket.
+    if (!this.bar) {
+      const root = layout(), panel = find(root, "panel");
+      const open = key && panel && !panel.hidden && find(root, "panel-body")?.active === "ticket" ? `${space.id}:${key}` : null;
+      if (open && open !== this.open && data && !checking()) this.refresh(cx, space.id, key);
+      this.open = open;
+    }
     return this.bar ? this.chip(t, space, key, data) : this.panel(t, space, key, data, cx);
   }
 
@@ -72,13 +81,13 @@ export class TicketPanel {
     const loadingNow = isLoading(space.id);
     return root.child(v_flex().id("ticket-scroll").flex_1().min_h(0).overflow_y_scrollbar().p(14).gap(14)
       .child(this.card(t, space, key, data, cx))
-      .child(this.prs(t, space, key, data, cx)))
+      .child(this.prs(t, space, key, data, loadingNow)))
       .child(h_flex().flex_none().h(30).px(14).gap(8).items_center().border_t(1).border_color(t.border).text_size(11.5).text_color(t.dim)
         .child(div().flex_1().min_w(0).truncate().text_color(data.error ? t.blocked : t.dim)
           .child(data.error ? data.error.split("\n")[0] : `Updated ${ago(data.at)}`))
         .child(h_flex().id("ticket-refresh").gap(5).items_center().cursor_pointer().hover((s) => s.text_color(t.foreground))
           .on_click((_e, cx) => this.refresh(cx, space.id, key))
-          .child(svg("mods/workspace-chrome/spinner.svg").size(12).when(loadingNow, (s) => s.spin(900)))
+          .child(svg(REFRESH_ICON).size(12).when(loadingNow, (s) => s.spin(900)))
           .child(loadingNow ? "Refreshing" : "Refresh")));
   }
 
@@ -105,11 +114,16 @@ export class TicketPanel {
           .child(div().size(6).rounded(3).bg(statusColor)).child(c.status))));
   }
 
-  prs(t, space, key, data) {
+  prs(t, space, key, data, loadingNow) {
     const rows = data.prs ?? [];
     return v_flex().gap(6)
       .child(h_flex().gap(8).items_center().pt(4).border_t(1).border_color(t.border)
-        .child(div().pt(10).text_size(11).font_semibold().text_color(t.dim).child("PULL REQUESTS")))
+        .child(div().pt(10).text_size(11).font_semibold().text_color(t.dim).child("PULL REQUESTS"))
+        .child(div().flex_1())
+        .child(div().id("prs-refresh").mt(10).p(3).rounded(4).flex_none().cursor_pointer().text_color(t.dim)
+          .hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .on_click((_e, cx) => this.refresh(cx, space.id, key))
+          .child(svg(REFRESH_ICON).size(12).when(loadingNow, (s) => s.spin(900)))))
       .when(rows.length === 0, (el) => el.child(div().text_color(t.dim).child(data.workspace ? "No repo has work on its ticket branch yet." : "No ticket workspace found.")))
       .children(rows.map((r, i) => this.repo(t, r, i)));
   }

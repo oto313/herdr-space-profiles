@@ -36,6 +36,8 @@ that is set). Start from `settings.example.json` and ask the person for each val
 | `jira.keychainService` | same | name of the stored Jira API token (default `jira-api-token`) |
 | `stash.host`, `stash.context` | PRs on Bitbucket Data Center | host of the Stash server; the `bkt` context logged in to it |
 | `stash.bots` | PR comment counts | accounts whose replies don't count as comments waiting on the person (`svc_*` always skipped) |
+| `tickets.groups` | the ticket dialog's suggestions | optional; list of `{name, jql}`, shown first in this order, each ticket under its first group (default: `Mine`, the person's open tickets); a group other than the person's own shows its name as a tag |
+| `tickets.recent`, `tickets.perGroup` | same | optional; add recently viewed tickets after the groups (default `true`); at most this many tickets per group (default 25) |
 | `bash` | Windows only | path of the bash that runs the `bin/` scripts (default `C:/Program Files/Git/bin/bash.exe`) |
 
 Leave out `stash` without Bitbucket Data Center.

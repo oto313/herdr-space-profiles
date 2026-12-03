@@ -5,9 +5,9 @@
 // worktree row opens its .code-workspace file when it has one. Opened as a popup from the tab bar's Repos button.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { theme, run, props, closeOverlay, spaces, exec, layout, checking } from "herdr";
+import { theme, run, props, closeOverlay, spaces, exec, layout, checking, shared, setShared } from "herdr";
 import * as fs from "fs/promises";
-import { spaceWorkspace, openInVsCode, isWindows } from "./lib.js";
+import { spaceWorkspace, openInVsCode, isWindows, shellArgv } from "./lib.js";
 
 const find = (node, id) => node?.id === id ? node : (node?.children ?? []).reduce((hit, c) => hit ?? find(c, id), null);
 
@@ -50,33 +50,48 @@ export class TicketRepos {
       this.ws = await spaceWorkspace(spaces().find(s => s.active));
       if (!this.ws) { this.state = "none"; cx.notify(); return; }
       const names = (await fs.readdir(`${this.ws}/repositories`, { withFileTypes: true }).catch(() => []))
-        .filter(e => e.isDirectory()).map(e => e.name);
-      const git = (dir, args) => exec("git", args, { cwd: dir, timeout: 15000 }).catch(() => ({ code: 1, stdout: "" }));
-      const rows = await Promise.all(names.map(async name => {
-        const dir = `${this.ws}/repositories/${name}`;
-        const [ahead, status] = await Promise.all([
-          git(dir, ["rev-list", "--count", "origin/HEAD..HEAD"]),
-          git(dir, ["status", "--porcelain"])]);
-        const commits = ahead.code === 0 ? Number(ahead.stdout.trim()) || 0 : 0;
-        const changed = status.code === 0 ? status.stdout.split("\n").filter(Boolean).length : 0;
-        return { name, dir, commits, changed };
-      }));
-      // The ones with work on them first, then by name.
-      rows.sort((a, b) => (b.commits + b.changed > 0) - (a.commits + a.changed > 0) || a.name.localeCompare(b.name));
-      this.rows = [...rows, { name: "workspace", dir: this.ws, workspace: true }, { name: "Follow focused terminal", dir: null }];
+        .filter(e => e.isDirectory()).map(e => e.name).sort((a, b) => a.localeCompare(b));
+      const tail = [{ name: "workspace", dir: this.ws, workspace: true }, { name: "Follow focused terminal", dir: null }];
+      // The names show at once; the counts follow.
+      this.rows = [...names.map(name => ({ name, dir: `${this.ws}/repositories/${name}` })), ...tail];
       this.sel = Math.max(0, this.rows.findIndex(r => r.dir === this.current));
       this.state = "ready";
       cx.notify();
+      // One program for every repo's counts (all repos at once), not two git runs per repo:
+      // "<name> TAB <commits ahead of origin/HEAD> TAB <changed files>" per line.
+      const script = `for d in */; do ( n=\${d%/}; a=$(git -C "$d" rev-list --count origin/HEAD..HEAD 2>/dev/null); c=$(git -C "$d" status --porcelain 2>/dev/null | wc -l); printf '%s\\t%s\\t%s\\n' "$n" "\${a:-0}" "$c" ) & done; wait`;
+      const [command, ...args] = await shellArgv(script);
+      const out = await exec(command, args, { cwd: `${this.ws}/repositories`, timeout: 20000 }).catch(() => null);
+      const counts = {};
+      for (const line of (out?.stdout ?? "").split("\n")) {
+        const [name, commits, changed] = line.split("\t");
+        if (name && changed !== undefined) counts[name] = { commits: Number(commits.trim()) || 0, changed: Number(changed.trim()) || 0 };
+      }
+      const rows = names.map(name => ({ name, dir: `${this.ws}/repositories/${name}`, commits: 0, changed: 0, ...counts[name] }));
+      // The ones with work on them first, then by name; the selection stays on its row.
+      rows.sort((a, b) => (b.commits + b.changed > 0) - (a.commits + a.changed > 0) || a.name.localeCompare(b.name));
+      const selected = this.rows[this.sel]?.dir;
+      this.rows = [...rows, ...tail];
+      this.sel = Math.max(0, this.rows.findIndex(r => r.dir === selected));
+      cx.notify();
     });
   }
-  pick(r) { closeOverlay(props().overlay); pointPanel(r.dir); }
+  pick(r) {
+    closeOverlay(props().overlay);
+    // The layout is shared by all spaces: the tab bar (tabs-graph) re-applies each space's pick when it is shown.
+    const space = spaces().find(s => s.active)?.id, live = new Set(spaces().map(s => s.id));
+    const picks = Object.fromEntries(Object.entries(shared("space-profiles.repos") ?? {}).filter(([id]) => live.has(id) && id !== space));
+    if (space && r.dir) picks[space] = r.dir;
+    setShared("space-profiles.repos", picks);
+    pointPanel(r.dir);
+  }
   code(r, cx) { if (r?.dir) { closeOverlay(props().overlay); cx.spawn(async () => openWorkspaceRow(r)); } }
   render() {
     const t = theme();
     const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
     const row = (r, i) => {
       const busy = (r.commits ?? 0) + (r.changed ?? 0) > 0;
-      const info = r.dir === null || r.workspace ? "" : [r.commits ? plural(r.commits, "commit") : "", r.changed ? `${r.changed} changed` : ""].filter(Boolean).join(" · ") || "–";
+      const info = r.dir === null || r.workspace || r.commits === undefined ? "" : [r.commits ? plural(r.commits, "commit") : "", r.changed ? `${r.changed} changed` : ""].filter(Boolean).join(" · ") || "–";
       return h_flex().id(`repo-${i}`).h(28).px(9).gap(8).rounded(6).items_center().flex_none()
         .when(i === this.sel, el => el.bg(t.selected)).hover(s => s.bg(t.selected))
         .on_click(() => this.pick(r))

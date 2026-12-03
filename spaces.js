@@ -5,7 +5,8 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { spaces, machines, panes, terminals, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
+import { spaces, machines, panes, terminals, agents, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
+import { openrigInstalled, openrigSpaces, toggleOpenrig } from "./openrig.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -69,6 +70,9 @@ function spaceAvatar(name) {
 }
 
 // A space speaks up only when something in it needs you.
+const SPINNER = "mods/workspace-chrome/spinner.svg";
+const agentWorking = (spaceId) => agents().some((a) => a.space === spaceId && a.status === "working");
+
 export function glyph(status) {
   return status === "blocked" || status === "done" ? "●" : "·";
 }
@@ -554,6 +558,13 @@ export class Spaces {
           .when(!tree, el => el.child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(10.5).font_bold().text_color("#ffffff").child(spaceAvatar(w.name))))
           .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(t.foreground).child(w.name))
           .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1())
+          .when(agentWorking(w.id), el => el.child(svg(SPINNER).size(12).flex_none().text_color(t.working).spin(900)))
+          .when(openrigInstalled() && openrigSpaces().includes(w.id), el => el.child(
+            div().id(`openrig-${w.id}`).flex_none().px(5).rounded(4).text_size(10.5).bg(t.chrome).text_color(t.muted)
+              .hover((s) => s.bg(t.hover).text_color(t.foreground))
+              .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+              .on_mouse_up("left", (_e, cx) => { cx.stop_propagation(); this.pressed = null; this.over = null; toggleOpenrig(w.id); })
+              .child("rig")))
           .child(this.ticketDot(w, t)),
       );
   }
@@ -583,7 +594,9 @@ export class Spaces {
       .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
       .on_click(() => run("space.select", { id: w.id }))
       .child(div().text_color(w.active ? t.foreground : t.muted).child(String(i + 1)))
-      .child(div().absolute().right(5).text_color(tone(t, w.status)).child(glyph(w.status))));
+      .child(agentWorking(w.id)
+        ? div().absolute().right(3).child(svg(SPINNER).size(9).text_color(t.working).spin(900))
+        : div().absolute().right(5).text_color(tone(t, w.status)).child(glyph(w.status))));
   }
 
   render() {
