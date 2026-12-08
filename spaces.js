@@ -7,11 +7,12 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { spaces, machines, panes, terminals, agents, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, notify } from "herdr";
+import { spaces, machines, panes, terminals, agents, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, notify, home } from "herdr";
 import { openrigInstalled, openrigSpaces, toggleOpenrig } from "./openrig.js";
 import { binned, restore, ago, askDelete, BIN_DAYS } from "./bin.js";
-import { settings, bin as script, runScript } from "./lib.js";
+import { settings, bin as script, runScript, scriptArgv } from "./lib.js";
 import { ownWorkspace } from "./bin-delete.js";
+import { homeSpace, ensureHome, progressTab } from "./home.js";
 import { dirs, dirOf, setDir, askDirName, claimNew, pin } from "./dirs.js";
 
 function find(node, id) {
@@ -113,6 +114,7 @@ export class Spaces {
     this.tended = 0; // when the bin's chats were last looked at
     this.discarding = new Set(); // spaces being deleted from the bin right now
     this.tending = new Set(); // spaces being parked and terminals being resumed right now
+    this.parkTried = {}; // terminal → when its chat was last stopped (or tried), for the bin
     settings().then((s) => { const d = Number(s.bin?.days ?? BIN_DAYS); this.binDays = Number.isFinite(d) && d >= 0 ? d : BIN_DAYS; });
     this.scroll = ScrollHandle.new(); // the list's position: the active space is brought into view through it
     this.activeAt = -1; // the active space's place among the list's children (headers and rows), -1 when not drawn
@@ -192,7 +194,7 @@ export class Spaces {
   }
 
   // Delete a binned space: close it and, for a ticket space, remove its ticket workspace (the worktrees;
-  // branches with commits stay). Uncommitted work there stops it unless `force` (the dialog's red button):
+  // branches with commits stay); by hand in a visible tab, by the bin in the background. Uncommitted work there stops it unless `force` (the dialog's red button):
   // the space stays in the bin, marked, until the person deletes it there.
   async discard(id, { force = false, auto = false } = {}) {
     if (this.discarding.has(id)) return;
@@ -217,6 +219,12 @@ export class Spaces {
       restore(id);
       if (!ws) return;
       const name = ws.split("/").pop();
+      // Deleted by hand: the removal runs in a tab of the home space (home.js; else the shown one), so its progress
+      // shows (the tab stays, a shell, when it is done). The bin's own deletions stay out of sight and say how it went in a notification.
+      if (!auto) {
+        progressTab(`Removing ${name}`, await scriptArgv("ticket-workspace", "--remove", ...(force ? ["--force"] : []), ws));
+        return;
+      }
       const r = await runScript("ticket-workspace", ["--remove", ...(force ? ["--force"] : []), ws], { timeout: 300000 }).catch((e) => ({ code: 1, stdout: String(e) }));
       if (r.code === 0) notify({ title: auto ? "Bin: ticket workspace removed" : "Ticket workspace removed", body: `${name}: worktrees removed, branches with commits kept.`, level: "success" });
       else notify({ title: "Ticket workspace not removed", body: `${name}: ${r.stdout.trim().split("\n").pop()}`, level: "error" });
@@ -233,15 +241,17 @@ export class Spaces {
     if (now - this.tended < 1000) return;
     this.tended = now;
     const bin = binned(), sp = spaces(), terms = terminals();
+    // Every chat still running in a binned space is stopped, until none is: one restarted while it sat there
+    // (a core restart brings a terminal back with plain `claude --resume`) included. A terminal that can't be
+    // stopped is tried again once a minute.
     for (const s of sp) {
-      if (!bin[s.id] || bin[s.id].parked || s.machine || this.tending.has(s.id)) continue;
+      if (!bin[s.id] || s.machine || this.tending.has(s.id)) continue;
+      const mine = terms.filter((t) => t.labels?.["herdr.space"] === s.id && t.labels["claude.session"]
+        && now - (this.parkTried[t.address] ?? 0) > 60000);
+      if (!mine.length) continue;
       this.tending.add(s.id);
-      const mine = terms.filter((t) => t.labels?.["herdr.space"] === s.id && t.labels["claude.session"]);
-      Promise.all(mine.map((t) => this.park(t.address).catch(() => null))).then(() => {
-        this.tending.delete(s.id);
-        const b = binned();
-        if (b[s.id]) setShared("space.bin", { ...b, [s.id]: { ...b[s.id], parked: true } });
-      });
+      for (const t of mine) this.parkTried[t.address] = now;
+      Promise.all(mine.map((t) => this.park(t.address).catch(() => null))).then(() => this.tending.delete(s.id));
     }
     for (const t of terms) {
       const l = t.labels ?? {}, session = l["claude.parked"];
@@ -256,20 +266,27 @@ export class Spaces {
     }
   }
 
-  // Stop one terminal's chat: remember its session, then end claude (the launcher's child). The launcher
-  // goes on to clear claude.session and leave the terminal's shell.
+  // Stop one terminal's chat: remember its session (claude.parked), then end claude. Under the launcher, claude is
+  // its child: the launcher goes on to clear claude.session and leave the terminal's shell. A claude running on its
+  // own (a terminal a core restart brought back) is ended itself, and its claude.session cleared here, so the shell
+  // that follows doesn't start it again.
   async park(address) {
     const got = await hc(["get", address, "--json"]);
     if (got.code !== 0) return;
     const info = JSON.parse(got.stdout), session = info.labels?.["claude.session"], fg = info.foreground;
-    if (!session || !fg?.pid || !(fg.argv ?? []).some((a) => /[\/\\]claude-space$/.test(a))) return;
-    await hc(["label", address, `claude.parked=${session}`]);
-    const killed = await exec("pkill", ["-TERM", "-P", String(fg.pid)]).catch(() => null);
-    if (killed?.code !== 0) await hc(["label", address, "claude.parked="]);
+    if (!session || !fg?.pid) return;
+    const argv = fg.argv ?? [];
+    const launcher = argv.some((a) => /[\/\\]claude-space$/.test(a));
+    const bare = !launcher && /(^|[\/\\])claude$/.test(argv[0] ?? "");
+    if (!launcher && !bare) return;
+    await hc(["label", address, `claude.parked=${session}`, ...(bare ? ["claude.session="] : [])]);
+    const killed = await exec(launcher ? "pkill" : "kill", launcher ? ["-TERM", "-P", String(fg.pid)] : ["-TERM", String(fg.pid)]).catch(() => null);
+    if (killed?.code !== 0) await hc(["label", address, "claude.parked=", ...(bare ? [`claude.session=${session}`] : [])]);
   }
 
   checkNew(cx) {
     this.finishClose();
+    if (Date.now() - (this.homeChecked ?? 0) > 10000) { this.homeChecked = Date.now(); ensureHome().catch(() => null); }
     this.sweep(Date.now());
     this.tend(Date.now());
     claimNew();
@@ -509,7 +526,10 @@ export class Spaces {
       pin(Object.fromEntries(all.filter((r) => r.ticket && r.tpl).map((r) => [r.w.id, r.tpl])));
       d = dirs();
     }
-    const list = all.filter((r) => !bin[r.w.id]).map((r) => ({ ...r, dir: dirOf(d, r.w.id) }));
+    // The home space (home.js) leads the list.
+    const hid = homeSpace();
+    const list = all.filter((r) => !bin[r.w.id]).map((r) => ({ ...r, dir: dirOf(d, r.w.id) }))
+      .sort((a, b) => (b.w.id === hid) - (a.w.id === hid));
     const away = all.filter((r) => bin[r.w.id]).map((r) => ({ ...r, tree: null, unit: "bin", kid: true, at: bin[r.w.id].at, dirty: !!bin[r.w.id].dirty }));
     // A space moved to the top level by hand stays out from under its checkout too.
     const mains = new Set(list.filter((r) => !r.dir && r.g && !r.g.linked && !r.tpl).map((r) => r.g.repo));

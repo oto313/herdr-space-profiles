@@ -19,9 +19,11 @@ full="" sid="" name="" ticket="" note="" tfile="" fetched=""
 #   --space-strict-mcp on|off  only those servers (on), or also the user's, project's and claude.ai ones (off)
 #   --space-plugins x,y      the installed Claude plugins to turn on (name@marketplace); the others are turned off
 #   --space-skills on|off    the profile's skills/
+#   --home                   the home space's chat (home.js): labels this terminal space-profiles.home and gives Claude
+#                            Herdr's AGENTS.md from the folder it starts in (Herdr's own: it explains mods, layouts, keys)
 #   --space-deny a,b         tool rules that replace the mcp__* ones of the profile's permissions.deny: servers and
 #                            claude.ai connectors that stay off (mcp__claude_ai_Miro, mcp__estate-atlas)
-ov_mcp="" ov_mcp_set=false ov_strict="" ov_plugins="" ov_plugins_set=false ov_skills="" ov_deny="" ov_deny_set=false rest=()
+home=false ov_mcp="" ov_mcp_set=false ov_strict="" ov_plugins="" ov_plugins_set=false ov_skills="" ov_deny="" ov_deny_set=false rest=()
 while (( $# )); do
   case $1 in
     --space-mcp) ov_mcp=${2:-} ov_mcp_set=true; shift 2 || shift ;;
@@ -29,6 +31,7 @@ while (( $# )); do
     --space-plugins) ov_plugins=${2:-} ov_plugins_set=true; shift 2 || shift ;;
     --space-skills) ov_skills=${2:-}; shift 2 || shift ;;
     --space-deny) ov_deny=${2:-} ov_deny_set=true; shift 2 || shift ;;
+    --home) home=true; shift ;;
     *) rest+=("$1"); shift ;;
   esac
 done
@@ -169,6 +172,12 @@ The repo worktrees in $wt/repositories/ are being created right now, on branch $
 fi
 [[ -n ${tblock:-} ]] && note+="
 $tblock"
+if $home; then
+  [[ -n $me ]] && hc label "$me" space-profiles.home=1 >/dev/null 2>&1
+  note+="${note:+
+}This is the Herdr home chat: the person changes and steers Herdr from here (mods, layouts, keys, settings, spaces). Herdr's guide is $PWD/AGENTS.md, given below; follow it, and use herdr-app (status, check, shot, do) to look and act."
+  [[ -f $PWD/AGENTS.md ]] && args+=(--append-system-prompt-file "$PWD/AGENTS.md")
+fi
 [[ -n $note ]] && args+=(--append-system-prompt "$note")
 # The workspace's profile gives the instructions, settings, skills and MCP servers: the ones herdr.json "mcp" names
 # from <workspace>/mcp.json, plus the profile's own mcp.json. With "strictMcp": true those servers are the only ones,

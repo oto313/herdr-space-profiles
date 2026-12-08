@@ -1,6 +1,6 @@
 // What the views share: the person's settings, where ticket workspaces live, and running the bin/ scripts
 // and the system's opener, clipboard and editor on macOS, Linux and Windows.
-import { appHome, home, exec, readTextFile, panes, window } from "herdr";
+import { appHome, home, exec, readTextFile, panes, terminals, window } from "herdr";
 import * as fs from "fs/promises";
 
 export const isWindows = () => window()?.platform === "windows";
@@ -26,9 +26,16 @@ export async function worktreeDirs() {
   return [...dirs];
 }
 
-// The ticket workspace a space's terminals are in: <worktrees>/<KEY>-<slug>, or null.
+// A space's ticket workspace, <worktrees>/<KEY>-<slug>, or null: first by the ticket its terminals are labelled
+// with (claude.ticket), the one thing that says which ticket the space is for; else the one its terminals are in
+// (a terminal can sit in another ticket's workspace).
 export async function spaceWorkspace(space) {
   const dirs = await worktreeDirs(), tabs = new Set((space?.tabs ?? []).map((t) => t.id));
+  const key = terminals().filter((t) => space && t.labels?.["herdr.space"] === space.id).map((t) => t.labels["claude.ticket"]).find(Boolean);
+  if (key) for (const d of dirs) {
+    const hit = (await fs.readdir(d).catch(() => [])).filter((n) => n.startsWith(`${key}-`));
+    if (hit.length === 1) return `${d}/${hit[0]}`;
+  }
   for (const p of panes().filter((p) => tabs.has(p.tab) && p.cwd)) {
     const cwd = path(p.cwd), d = dirs.find((d) => cwd.startsWith(d + "/"));
     if (d) return `${d}/${cwd.slice(d.length + 1).split("/")[0]}`;

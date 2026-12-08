@@ -16,6 +16,11 @@
       "title": "New agent tab with options\u2026",
       "command": "space-profiles.launch",
       "words": "claude agent tab model mcp plugins arguments override"
+    },
+    {
+      "title": "Herdr chat",
+      "command": "space-profiles.home",
+      "words": "home herdr chat mod config control space"
     }
   ]
 }
