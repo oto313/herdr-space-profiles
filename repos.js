@@ -7,7 +7,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, run, props, closeOverlay, spaces, exec, layout, checking, shared, setShared } from "herdr";
 import * as fs from "fs/promises";
-import { spaceWorkspace, openInVsCode, isWindows, shellArgv } from "./lib.js";
+import { repoWorkspace, openInVsCode, isWindows, shellArgv } from "./lib.js";
 
 const find = (node, id) => node?.id === id ? node : (node?.children ?? []).reduce((hit, c) => hit ?? find(c, id), null);
 
@@ -47,7 +47,7 @@ export class TicketRepos {
     this.current = find(layout(), "graph")?.content?.props?.folder ?? null;
     if (checking()) return;
     cx.spawn(async cx => {
-      this.ws = await spaceWorkspace(spaces().find(s => s.active));
+      this.ws = await repoWorkspace(spaces().find(s => s.active));
       if (!this.ws) { this.state = "none"; cx.notify(); return; }
       const names = (await fs.readdir(`${this.ws}/repositories`, { withFileTypes: true }).catch(() => []))
         .filter(e => e.isDirectory()).map(e => e.name).sort((a, b) => a.localeCompare(b));
@@ -85,7 +85,12 @@ export class TicketRepos {
     setShared("space-profiles.repos", picks);
     pointPanel(r.dir);
   }
-  code(r, cx) { if (r?.dir) { closeOverlay(props().overlay); cx.spawn(async () => openWorkspaceRow(r)); } }
+  code(r, cx) {
+    if (!r?.dir) return;
+    // Close the picker only once VS Code has been launched: closing it first cancels the launch.
+    const overlay = props().overlay;
+    cx.spawn(async () => { try { await openWorkspaceRow(r); } finally { closeOverlay(overlay); } });
+  }
   render() {
     const t = theme();
     const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
@@ -120,7 +125,7 @@ export class TicketRepos {
       .child(div().px(9).pt(4).pb(5).text_size(11).text_color(t.dim).truncate()
         .child(this.ws ? `Show in Git panel · ${this.ws.split("/").pop()} · ${isWindows() ? "Ctrl+Enter" : "⌘↩"} VS Code` : "Show in Git panel"))
       .when(this.state === "looking", el => el.child(div().px(9).py(6).text_color(t.dim).child("Reading the workspace's repos…")))
-      .when(this.state === "none", el => el.child(div().px(9).py(6).text_color(t.dim).child("This space has no ticket workspace.")))
+      .when(this.state === "none", el => el.child(div().px(9).py(6).text_color(t.dim).child("This space has no workspace (no repositories.yaml above its terminals).")))
       .when(this.state === "ready", el => el.child(v_flex().flex_1().min_h(0).overflow_y_scrollbar()
         .children(this.rows.map((r, i) => [i === repos.length ? div().id(`sep-${i}`).h(1).mx(4).my(4).flex_none().bg(t.border) : null, row(r, i)]).flat().filter(Boolean))));
   }

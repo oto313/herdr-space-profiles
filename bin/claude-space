@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Start claude with the profile for the current Herdr space.
-# Profile: the space name's first word ("dev", "dev ABC-1234"), else the
-# `claude.profile` label another terminal in this space carries (a ticket space
-# is renamed to "ABC-1234: Summary", so its name no longer says the profile).
-# Ticket: a Jira key in the space name, else a sibling's `claude.ticket` label.
+# Profile and ticket: a new space says them in its name ("dev", "dev ABC-1234"). A ticket space is then
+# renamed to the ticket's summary, so from there on they come from the `claude.profile` and `claude.ticket`
+# labels the terminals in the space carry; the name is read only where no label says it.
 # Profiles: <workspace>/profiles/<name>/ (AGENTS.md, settings.json, skills/, herdr.json), the workspace
 # named in ~/.config/herdr-app/data/space-profiles/settings.json. See ../README.md.
 bin=$(cd "$(dirname "$0")" && pwd -P)
@@ -20,18 +19,31 @@ if [[ -n $me ]]; then
   [[ -n $sid ]] && full=$(herdr-app ls 2>/dev/null | jq -r --arg id "$sid" '.spaces[] | select(.id==$id) | .name')
 fi
 read -ra words <<<"$(printf '%s' "$full" | tr A-Z a-z | sed -e 's/·/ /g' -e 's#[/:]# #g')"
-is_profile "${words[0]:-}" && name=${words[0]}
+first=${words[0]:-}
 key_re='([A-Za-z][A-Za-z0-9]+-[0-9]+)'
-[[ $full =~ $key_re ]] && ticket=$(printf '%s' "${BASH_REMATCH[1]}" | tr a-z A-Z)
-
-# What this terminal (when recovered) or the others in this space were started with.
-if [[ -n $sid && ( -z $name || -z $ticket ) ]]; then
+upper() { printf '%s' "$1" | tr a-z A-Z; }
+# fresh: the space still has the name it was created with, "<profile> KEY" (its ticket isn't loaded yet).
+fresh=false
+if is_profile "$first" && [[ $full =~ ^[[:space:]]*[^[:space:]]+[[:space:]]+$key_re[[:space:]]*$ ]]; then
+  fresh=true name=$first ticket=$(upper "${BASH_REMATCH[1]}")
+elif [[ -n $sid ]]; then
+  # What this terminal (when recovered) or the others in this space were started with. These go before the
+  # name: a summary may start with a profile's name, or hold something that looks like a key ("UTF-8").
   for t in $(hc ls --json --label "herdr.space=$sid" 2>/dev/null | jq -r '.terminals[]?.address'); do
     labels=$(hc get "$t" --json 2>/dev/null | jq -c '.labels // {}')
     [[ -z $name ]]   && name=$(jq -r '.["claude.profile"] // empty' <<<"$labels")
     [[ -z $ticket ]] && ticket=$(jq -r '.["claude.ticket"] // empty' <<<"$labels")
     [[ -n $name && -n $ticket ]] && break
   done
+fi
+if ! $fresh; then
+  # No label yet: a profile's own space ("dev"), a hand-named one ("dev ABC-1234 spike"), or the older
+  # "ABC-1234: Summary".
+  if [[ -z $name ]] && is_profile "$first"; then
+    name=$first
+    [[ -z $ticket && $full =~ $key_re ]] && ticket=$(upper "${BASH_REMATCH[1]}")
+  fi
+  [[ -z $ticket && $full =~ ^[[:space:]]*$key_re: ]] && ticket=$(upper "${BASH_REMATCH[1]}")
 fi
 [[ -n $me && -n $name ]]   && hc label "$me" "claude.profile=$name" >/dev/null 2>&1
 [[ -n $me && -n $ticket ]] && hc label "$me" "claude.ticket=$ticket" >/dev/null 2>&1
@@ -43,7 +55,7 @@ if [[ -n $ticket ]]; then
   # Fetched once, when the space is created (it still has its "<profile> KEY" name then); later sessions
   # in the space reuse that snapshot.
   snap=$HOME/.claude/tickets/$ticket.md
-  if [[ -s $snap ]] && ! is_profile "${words[0]:-}"; then
+  if [[ -s $snap ]] && ! $fresh; then
     tfile=$snap
   else
     say "ticket: $ticket (fetching…)"
@@ -58,15 +70,15 @@ $(<"$tfile")
 </jira-ticket>"
     summary=$(head -1 "$tfile" | sed "s/^# $ticket: *//")
     say "ticket loaded: $summary"
-    # Name the space "KEY: Summary", the summary cut at a word to keep it short. Only while it still has
-    # the name it was created with ("<profile> KEY"): a later rename, by hand or this one, is kept.
-    if [[ -n $sid ]] && is_profile "${words[0]:-}"; then
+    # Name the space after the ticket's summary (without its key), cut at a word to keep it short. Only
+    # while it still has the name it was created with ("<profile> KEY"): a later rename, by hand or this one, is kept.
+    if [[ -n $sid ]] && $fresh; then
       max=45
       if (( ${#summary} > max )); then
         short=${summary:0:max}; [[ $short == *' '* ]] && short=${short% *}
         summary="$(printf '%s' "$short" | sed 's/[[:space:],.:;-]*$//')…"
       fi
-      title="$ticket: $summary"
+      title=${summary:-$ticket}
       [[ $full != "$title" ]] && herdr-app do space.rename --id "$sid" --name "$title" >/dev/null 2>&1
     fi
   else
@@ -178,7 +190,22 @@ fi
 # (its claude.session label survived, see the ~/.zshrc block), else start a new one with a known id.
 session=""
 [[ -n $me ]] && session=$(hc get "$me" --json 2>/dev/null | jq -r '.labels["claude.session"] // empty')
-asked_resume=false; for a in "$@"; do [[ $a == --resume ]] && asked_resume=true; done
+asked_resume=false asked_continue=false pass=()
+for a in "$@"; do
+  case $a in
+    --resume) asked_resume=true; pass+=("$a") ;;
+    --continue) asked_continue=true ;;
+    # The menu's "Custom…" space: the sidebar lists the spaces with this label under "Custom".
+    --custom) [[ -n $me ]] && hc label "$me" claude.custom=1 >/dev/null 2>&1 ;;
+    *) pass+=("$a") ;;
+  esac
+done
+set -- ${pass[@]+"${pass[@]}"}
+# --continue (a closed ticket space reopened): this folder's newest session, the one claude --continue picks.
+if [[ -z $session ]] && $asked_continue; then
+  newest=$(ls -t ~/.claude/projects/"$(printf '%s' "$PWD" | sed 's/[^A-Za-z0-9]/-/g')"/*.jsonl 2>/dev/null | head -1)
+  [[ -n $newest ]] && session=$(basename "$newest" .jsonl)
+fi
 if [[ -n $session ]] && ls ~/.claude/projects/*/"$session".jsonl >/dev/null 2>&1 && ! $asked_resume; then
   say "resuming session $session"
   args+=(--resume "$session")
@@ -192,4 +219,14 @@ claude "${args[@]}" "$@"
 rc=$?
 # Left on purpose (exit, Ctrl+D, /exit): nothing to resume. A kill skips this, so the label stays.
 [[ -n $me ]] && hc label "$me" claude.session= >/dev/null 2>&1
+# The space's last terminal: exiting would close its tab and with it the space. Leave a shell here instead,
+# so the space stays (cmd+T starts the next session); close the space itself to remove it.
+if [[ -n $me ]]; then
+  last=$(herdr-app ls 2>/dev/null | jq -r --arg t "$me" \
+    '.spaces[] | select(any(.tabs[].terminals[]; .terminal == $t)) | [.tabs[].terminals[]] | length == 1')
+  if [[ $last == true ]]; then
+    say "last session of this space: it stays open with a shell"
+    exec "${SHELL:-bash}"
+  fi
+fi
 exit $rc

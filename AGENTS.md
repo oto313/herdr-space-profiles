@@ -38,6 +38,7 @@ that is set). Start from `settings.example.json` and ask the person for each val
 | `stash.bots` | PR comment counts | accounts whose replies don't count as comments waiting on the person (`svc_*` always skipped) |
 | `tickets.groups` | the ticket dialog's suggestions | optional; list of `{name, jql}`, shown first in this order, each ticket under its first group (default: `Mine`, the person's open tickets); a group other than the person's own shows its name as a tag |
 | `tickets.recent`, `tickets.perGroup` | same | optional; add recently viewed tickets after the groups (default `true`); at most this many tickets per group (default 25) |
+| `bin.days` | the sidebar's bin | optional; days a space stays in the bin before it is closed for good (default 5, `0`: never) |
 | `bash` | Windows only | path of the bash that runs the `bin/` scripts (default `C:/Program Files/Git/bin/bash.exe`) |
 
 Leave out `stash` without Bitbucket Data Center.
@@ -75,8 +76,13 @@ Keys in `~/.config/herdr-app/keys.json` (`global`):
 
 ```jsonc
 "cmd-n": "mod.open:space-profiles",   // the new-space menu (the mod's view without a role)
-"cmd-t": { "command": "tab.new", "args": { "argv": ["<app home>/mods/space-profiles/bin/claude-space"] } }
+"cmd-t": { "command": "tab.new", "args": { "argv": ["<app home>/mods/space-profiles/bin/claude-space"] } },
+"cmd-w": "space-profiles.close-tab",          // closing a space's last tab leaves the space, with a fresh shell tab
+"cmd-shift-w": "space-profiles.close-pane"    // the same for a tab's only pane
 ```
+
+Both are handled by the sidebar block (role `spaces`). Herdr's own `tab.close` and `pane.close` (the pane header's ×,
+the tab menu's Close, a shell's `exit`) still close the space with its last tab.
 
 On Windows a script doesn't start by its `#!` line: bind `ctrl-n` / `ctrl-t` instead, and put bash first in the argv,
 e.g. `["C:/Program Files/Git/bin/bash.exe", "<app home>/mods/space-profiles/bin/claude-space"]`. The views do this

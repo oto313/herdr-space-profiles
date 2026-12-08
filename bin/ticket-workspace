@@ -10,14 +10,17 @@
 #   and writes tmp/repos-ready when done.
 # ticket-workspace --status <workspace>     what --remove would do: one line per worktree, "clean" or "dirty: …",
 #   and for each branch whether it goes (unused) or stays (own commits, or pushed)
-# ticket-workspace --remove <workspace>
+# ticket-workspace --remove [--force] <workspace>
 #   Removes the repo worktrees and the workspace worktree, then the branches nobody used: no commits beyond the
 #   default branch (origin/HEAD; the workspace's own: its main checkout's branch) and no remote branch.
-#   Refuses (exit 1, removes nothing) when any worktree has uncommitted changes.
+#   Refuses (exit 1, removes nothing) when any worktree has uncommitted changes; --force removes them anyway,
+#   and those changes are lost.
 set -uo pipefail
 
 if [[ ${1:-} == --status || ${1:-} == --remove ]]; then
-  mode=$1 WT=${2%/}
+  mode=$1 force=0
+  [[ ${2:-} == --force ]] && { force=1; shift; }
+  WT=${2%/}
   [[ -e $WT/.git ]] || { echo "$WT is not a worktree"; exit 1; }
   MAIN=$(dirname "$(git -C "$WT" rev-parse --path-format=absolute --git-common-dir)")
   [[ $WT == "$MAIN" ]] && { echo "$WT is the main checkout, not a ticket workspace"; exit 1; }
@@ -46,16 +49,18 @@ if [[ ${1:-} == --status || ${1:-} == --remove ]]; then
   done
   state "$WT" "${WT##*/} (workspace)" "$MAIN" "$(git -C "$MAIN" branch --show-current)"
   [[ $mode == --status ]] && exit $dirty
-  (( dirty )) && { echo; echo "Not removed: commit, stash or discard the changes above first."; exit 1; }
+  (( dirty && !force )) && { echo; echo "Not removed: commit, stash or discard the changes above first."; exit 1; }
   echo
   for d in "$WT"/repositories/*/; do
     d=${d%/}; [[ -f $d/.git ]] || continue
-    # --force only because git refuses to remove worktrees containing submodules; the tree is clean here.
+    # --force because git refuses to remove worktrees containing submodules; the tree is clean here, unless
+    # this run was forced.
     git -C "$MAIN/repositories/${d##*/}" worktree remove --force "$d" && echo "removed repositories/${d##*/}"
   done
   for src in "$MAIN"/repositories/*/; do git -C "$src" worktree prune; done
   rm -rf "$WT/tmp"
-  git -C "$MAIN" worktree remove "$WT" && echo "removed ${WT##*/}" || exit 1
+  wforce=(); (( force )) && wforce=(--force)
+  git -C "$MAIN" worktree remove ${wforce[@]+"${wforce[@]}"} "$WT" && echo "removed ${WT##*/}" || exit 1
   for u in "${unused[@]}"; do
     git -C "${u%%|*}" branch -D -q "${u#*|}" && echo "deleted unused branch ${u#*|} in ${u%%|*}"
   done

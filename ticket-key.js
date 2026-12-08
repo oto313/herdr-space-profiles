@@ -11,6 +11,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { run, props, closeOverlay, theme, readTextFile, appHome, checking } from "herdr";
 import { runScript } from "./lib.js";
+import { newSpace } from "./dirs.js";
 
 const KEY = /[A-Za-z][A-Za-z0-9]+-[0-9]+/;
 const KEY_ONLY = /^\s*[A-Za-z][A-Za-z0-9]+-[0-9]+\s*$/;
@@ -123,7 +124,7 @@ export class SpaceTicket {
     const key = row ? row.key : this.key();       // NO_TICKET has key ""
     if (!key && !row?.none) return;               // Create/Enter with no ticket chosen: off (Create on master is for that)
     closeOverlay(p.overlay);
-    run("space.new", { ...(p.args ?? {}), name: key ? `${p.template} ${key}` : p.template });
+    newSpace({ ...(p.args ?? {}), name: key ? `${p.template} ${key}` : p.template }, p.dir);
   }
 
   row(t, i, theme_) {

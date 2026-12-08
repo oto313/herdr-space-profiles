@@ -5,9 +5,12 @@ Spaces started from workspace profiles, and their ticket workspaces, in one mod.
 
 | role | view |
 |---|---|
-| (none) | the + / cmd+N menu: new Herdr spaces from the profiles of a workspace, each starting Claude with that profile |
-| `spaces` | the sidebar's spaces list (also takes the palette's "Remove ticket workspace") |
+| (none) | the + / cmd+N menu: new Herdr spaces from the profiles of a workspace, each starting Claude with that profile. Its top row picks the sidebar folder the space goes in: the top level or an existing folder (←/→ or a click) |
+| `spaces` | the sidebar's spaces list (also takes the palette's "Remove ticket workspace"). Spaces sit in **folders**: a new space goes in the folder picked in the new-space menu (its top row; default the top level), nothing is put in a folder by itself. Drag a space onto a folder's heading or a row in it to move it there, onto a top-level row to take it out; drag a heading to move the whole folder; the folder button beside the list's + makes an empty folder; the right-click menu has the same moves, **New folder…**, and on a heading Rename and Delete. A folder folds from its heading (kept in the block's local storage, `spaces.folded`). Where spaces were moved to is kept in shared state `space.dirs` (`dirs.js`) |
+| `space-menu` | a space's right-click menu in the sidebar: Herdr's items, with **Move to bin** in place of Close. A binned space keeps its tabs and shells, but its Claude chats are stopped (the ones the launcher started, on this computer; each terminal keeps the session id in a `claude.parked` label) and resume on Restore. It sits in the folded **Bin** at the bottom of the spaces list: click it to look, **Restore** puts it back, × deletes it (a dialog shows what goes). After `bin.days` days there (settings; default 5, 0: never) it is deleted by itself, unless an agent in it is still working. Deleting a ticket space also removes its ticket workspace, like "Remove ticket workspace" (worktrees go, branches with commits stay), unless another space is in that workspace too. Uncommitted work there is never deleted unasked: the space stays in the bin marked `uncommitted` until you delete it there with **Delete anyway** (`ticket-workspace --remove --force`) |
+| `folder-name` | the dialog that names a new folder or renames one |
 | `ticket-key` | the Jira key dialog of a ticket template |
+| `custom-folder` | the folder dialog of the menu's "Custom…": a space with plain Claude (no profile) in any folder; remembers the last ones in `data/space-profiles/custom-folders.json`; the sidebar lists these spaces under a `Custom` heading (their terminals carry a `claude.custom` label) |
 | `panel` | the Ticket panel (Jira card, pull requests with CI); with `bar: true` its status-bar chip |
 | `repos` | the `Repo:` picker: points the Git and Files panels at a repo, opens it in VS Code |
 | `teardown` | "Remove ticket workspace" |
@@ -55,7 +58,7 @@ Each person's own settings; the mod folder holds none, so it can be copied as is
 | `herdr.json` | the Herdr options below |
 
 `herdr.json`:
-- `askTicket` (bool): the menu asks for a Jira key; the ticket is fetched into the session and the space renamed `KEY: Summary`.
+- `askTicket` (bool): the menu asks for a Jira key; the ticket is fetched into the session and the space renamed to the ticket's summary (without its key; the key stays in the `claude.ticket` label of the space's terminals, where later sessions and the Ticket panel read it).
 - `worktree` (bool or path): with a ticket, a git worktree of the workspace in `<workspace>/worktrees` (or the path),
   `<KEY>-<summary>`, every repo of its `repositories.yaml` on `feature/<KEY>-…` (`bugfix/…` for a Bug), checked out
   in a split under Claude. Removed with the palette's "Remove ticket workspace".

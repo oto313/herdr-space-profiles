@@ -36,6 +36,23 @@ export async function spaceWorkspace(space) {
   return null;
 }
 
+// The workspace the Repo: picker lists for a space: its ticket worktree, else the nearest folder at or above
+// one of its terminals' folders that holds a repositories.yaml. Only for showing repos: teardown and the bin
+// delete what spaceWorkspace finds, never this.
+export async function repoWorkspace(space) {
+  const ws = await spaceWorkspace(space);
+  if (ws) return ws;
+  const tabs = new Set((space?.tabs ?? []).map((t) => t.id));
+  for (const p of panes().filter((p) => tabs.has(p.tab) && p.cwd)) {
+    // Mods may only read inside home: stop there (fs.exists throws outside it).
+    const top = path(home());
+    for (let d = path(p.cwd); d.startsWith(top + "/"); d = d.slice(0, d.lastIndexOf("/"))) {
+      try { if (await fs.exists(`${d}/repositories.yaml`)) return d; } catch {}
+    }
+  }
+  return null;
+}
+
 export const bin = (name) => `${appHome()}/mods/space-profiles/bin/${name}`;
 
 // Windows runs no script by its #! line: bash goes first, Git for Windows' unless settings "bash" names another.
