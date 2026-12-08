@@ -14,7 +14,7 @@ Spaces started from workspace profiles, and their ticket workspaces, in one mod.
 | `panel` | the Ticket panel (Jira card, pull requests with CI); with `bar: true` its status-bar chip |
 | `repos` | the `Repo:` picker: points the Git and Files panels at a repo, opens it in VS Code |
 | `teardown` | "Remove ticket workspace" |
-| `launch` | "New agent tab" (cmd+shift+T, the palette's "New agent tab with options…"): a tab with `claude-space` like cmd+T, showing the space's defaults to change for this session: each MCP server of the workspace, each of your other servers and claude.ai connectors, each plugin and the profile's skills, plus more Claude arguments (presets: settings `launch.presets`). Changes go to `claude-space` as `--space-mcp`, `--space-strict-mcp`, `--space-deny`, `--space-plugins`, `--space-skills` |
+| `launch` | "New agent tab" (cmd+shift+T, the palette's "New agent tab with options…"): a tab with `claude-space` like cmd+T, showing the space's defaults to change for this session: each MCP server of the workspace, each of your other servers and claude.ai connectors, Claude in Chrome (`--chrome` / `--no-chrome`), each plugin and the profile's skills, plus more Claude arguments (presets: settings `launch.presets`). Changes go to `claude-space` as `--space-mcp`, `--space-strict-mcp`, `--space-deny`, `--space-plugins`, `--space-skills` |
 | `tabs` | the tab bar: Herdr's own, plus a `Repo:` button, Git / Bots / Ticket panel buttons (each only when the layout has that panel) and a × that keeps the space; settings `tabs` turns these off (`"enabled": false`: all of them) |
 
 ## OpenRig
@@ -80,6 +80,7 @@ Each person's own settings; the mod folder holds none, so it can be copied as is
 - `mcp` (list of names): MCP servers taken from `<workspace>/mcp.json`, the catalog shared by all profiles
   (`{ "mcpServers": … }`); a name missing there is reported and skipped.
 - `strictMcp` (bool): the servers from `mcp` and `mcp.json` are the only ones (drops claude.ai connectors too); else they are added.
+- `chrome` (bool): Claude in Chrome on (`--chrome`) or off (`--no-chrome`) for the profile's sessions; unset: Claude's own default. A `--chrome` / `--no-chrome` in the arguments wins.
 - `folder` (path): start somewhere other than the workspace.
 
 ## bin/

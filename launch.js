@@ -8,6 +8,8 @@
 // - Other servers, each on its own: the user's (~/.claude.json), the workspace's project ones and the claude.ai
 //   connectors (~/.claude.json claudeAiMcpEverConnected). Ticked unless herdr.json "strictMcp" is set or the
 //   profile's or the user's permissions.deny names it (mcp__<server>, mcp__claude_ai_<Connector>).
+// - Claude in Chrome (when its extension is set up): herdr.json "chrome", else ~/.claude.json
+//   claudeInChromeDefaultEnabled; a change adds --chrome or --no-chrome to the arguments.
 // - Plugins: the profile's skills/ (its "<profile>-workspace" plugin) and the installed Claude plugins
 //   (~/.claude/plugins/installed_plugins.json); ticked when the profile's or the user's settings turn it on.
 // Only what differs from the defaults goes to claude-space (--space-mcp, --space-strict-mcp, --space-deny,
@@ -89,13 +91,15 @@ async function spaceDefaults(workspace) {
     space: space?.name ?? "", profile, ticket, servers, mcp, strict,
     others, othersOn: new Set(strict ? [] : others.filter((o) => !denied.has(o.id)).map((o) => o.id)),
     plugins, enabled: new Set(plugins.filter(on)), skills: Boolean(skills),
+    chromeReady: Boolean(cj.cachedChromeExtensionInstalled || cj.hasCompletedClaudeInChromeOnboarding),
+    chrome: typeof herdr.chrome === "boolean" ? herdr.chrome : cj.claudeInChromeDefaultEnabled === true,
   };
 }
 
 export class LaunchAgent {
   init(_props, cx) {
     this.d = null;          // the space's defaults, once read
-    this.mcp = new Set(); this.othersOn = new Set(); this.enabled = new Set(); this.skills = true;
+    this.mcp = new Set(); this.othersOn = new Set(); this.enabled = new Set(); this.skills = true; this.chrome = false;
     this.presets = DEFAULT_PRESETS;
     this.recent = [];
     this.recentRaw = null;
@@ -117,7 +121,7 @@ export class LaunchAgent {
       if (Array.isArray(p)) this.presets = p.filter((x) => x && typeof x.args === "string").map((x) => ({ name: String(x.name ?? x.args), args: x.args }));
       this.recentRaw = raw; this.recent = parse(raw);
       this.d = d;
-      this.mcp = new Set(d.mcp); this.othersOn = new Set(d.othersOn); this.enabled = new Set(d.enabled); this.skills = d.skills;
+      this.mcp = new Set(d.mcp); this.othersOn = new Set(d.othersOn); this.enabled = new Set(d.enabled); this.skills = d.skills; this.chrome = d.chrome;
       cx.notify();
     });
   }
@@ -133,6 +137,7 @@ export class LaunchAgent {
     }
     if (!same(this.enabled, d.enabled)) o.push("--space-plugins", [...this.enabled].join(","));
     if (d.skills && this.skills !== d.skills) o.push("--space-skills", this.skills ? "on" : "off");
+    if (this.chrome !== d.chrome) o.push(this.chrome ? "--chrome" : "--no-chrome");
     return o;
   }
 
@@ -203,6 +208,10 @@ export class LaunchAgent {
       };
       group("Your servers", d.others.filter((x) => x.kind !== "claude.ai"));
       group("claude.ai connectors", d.others.filter((x) => x.kind === "claude.ai"));
+      if (d.chromeReady) {
+        body.child(head("Browser"));
+        body.child(this.check("chrome", this.chrome, "Claude in Chrome", "--chrome", this.chrome !== d.chrome, (cx) => { this.chrome = !this.chrome; cx.notify(); }, t));
+      }
       if (d.skills || d.plugins.length) body.child(head("Plugins"));
       if (d.skills) body.child(this.check("skills", this.skills, `${d.profile}-workspace`, "the profile's skills", !this.skills, (cx) => { this.skills = !this.skills; cx.notify(); }, t));
       for (const k of d.plugins) body.child(this.check(`pl-${k}`, this.enabled.has(k), k.split("@")[0], k.split("@")[1] ?? "", this.enabled.has(k) !== d.enabled.has(k), (cx) => this.toggle(this.enabled, k, cx), t));

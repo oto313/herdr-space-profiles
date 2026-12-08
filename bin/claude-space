@@ -230,6 +230,12 @@ if [[ -n $ws ]]; then
     args+=(--plugin-dir "$wp")
   fi
 fi
+# herdr.json "chrome": Claude in Chrome on (true) or off (false) for the profile's sessions, unless the arguments say.
+chrome=$(opt 'if .chrome == true then "--chrome" elif .chrome == false then "--no-chrome" else empty end')
+if [[ -n $chrome ]]; then
+  for a in "$@"; do [[ $a == --chrome || $a == --no-chrome ]] && chrome=""; done
+  [[ -n $chrome ]] && args+=("$chrome")
+fi
 [[ -n $name ]] && say "claude profile: $name${ws:+ (+ $(tilde "$ws"))}"
 { $ov_mcp_set || [[ -n $ov_strict ]] || $ov_plugins_set || [[ -n $ov_skills ]] || $ov_deny_set; } && \
   say "overrides: mcp=${want[*]:-none} strict=$strict$($ov_plugins_set && printf ' plugins=%s' "${ov_plugins:-none}")${ov_skills:+ skills=$ov_skills}$($ov_deny_set && printf ' off=%s' "${ov_deny:-none}")"
