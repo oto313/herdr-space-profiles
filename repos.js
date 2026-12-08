@@ -78,7 +78,7 @@ export class TicketRepos {
   }
   pick(r) {
     closeOverlay(props().overlay);
-    // The layout is shared by all spaces: the tab bar (tabs-graph) re-applies each space's pick when it is shown.
+    // The layout is shared by all spaces: the tab bar (role "tabs") re-applies each space's pick when it is shown.
     const space = spaces().find(s => s.active)?.id, live = new Set(spaces().map(s => s.id));
     const picks = Object.fromEntries(Object.entries(shared("space-profiles.repos") ?? {}).filter(([id]) => live.has(id) && id !== space));
     if (space && r.dir) picks[space] = r.dir;
