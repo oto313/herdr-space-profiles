@@ -14,6 +14,7 @@ Spaces started from workspace profiles, and their ticket workspaces, in one mod.
 | `panel` | the Ticket panel (Jira card, pull requests with CI); with `bar: true` its status-bar chip |
 | `repos` | the `Repo:` picker: points the Git and Files panels at a repo, opens it in VS Code |
 | `teardown` | "Remove ticket workspace" |
+| `launch` | "New agent tab" (cmd+shift+T, the palette's "New agent tab with options…"): a tab with `claude-space` like cmd+T, showing the space's defaults to change for this session: each MCP server of the workspace, each of your other servers and claude.ai connectors, each plugin and the profile's skills, plus more Claude arguments (presets: settings `launch.presets`). Changes go to `claude-space` as `--space-mcp`, `--space-strict-mcp`, `--space-deny`, `--space-plugins`, `--space-skills` |
 | `tabs` | the tab bar: Herdr's own, plus a `Repo:` button, Git / Bots / Ticket panel buttons (each only when the layout has that panel) and a × that keeps the space; settings `tabs` turns these off (`"enabled": false`: all of them) |
 
 ## OpenRig

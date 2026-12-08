@@ -12,11 +12,12 @@ import { SpaceMenu } from "./space-menu.js";
 import { BinDelete } from "./bin-delete.js";
 import { FolderName } from "./folder-name.js";
 import { TabBar } from "./tabs.js";
+import { LaunchAgent } from "./launch.js";
 
 // One mod, several roles (props.role): the sidebar's spaces list, the new-space menu, the Jira key dialog,
 // the ticket panel and its status-bar chip (props.bar), the Repo: picker, the teardown dialog and the tab bar.
 // No role is the new-space menu: `mod.open` (cmd+N) passes no props.
-const ROLES = { spaces: Spaces, "space-menu": SpaceMenu, "bin-delete": BinDelete, "folder-name": FolderName, "ticket-key": SpaceTicket, "custom-folder": SpaceFolder, panel: TicketPanel, repos: TicketRepos, teardown: TicketTeardown, tabs: TabBar };
+const ROLES = { spaces: Spaces, "space-menu": SpaceMenu, "bin-delete": BinDelete, "folder-name": FolderName, "ticket-key": SpaceTicket, "custom-folder": SpaceFolder, panel: TicketPanel, repos: TicketRepos, teardown: TicketTeardown, tabs: TabBar, launch: LaunchAgent };
 
 export default class SpaceProfiles extends View {
   init(p, cx) {
@@ -31,6 +32,9 @@ export default class SpaceProfiles extends View {
         const command = await nextCommand();
         if (command === "teardown")
           openOverlay({ mod: "space-profiles", kind: "dialog", width: 460, height: 260, props: { role: "teardown" } });
+        // cmd+shift+T (keys.json) and the palette: a new agent tab with options.
+        else if (command === "launch")
+          openOverlay({ mod: "space-profiles", kind: "dialog", width: 560, height: 820, props: { role: "launch" } });
         else if (command === "openrig") toggleOpenrig(spaces().find((s) => s.active)?.id);
         // cmd+W and cmd+shift+W (keys.json), and the tab bar's ×: a space outlives its last tab.
         else if (command === "close-tab") this.part.closeTab();

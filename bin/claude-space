@@ -14,6 +14,25 @@ workspace=$(jq -r '.workspace // empty' "$conf" 2>/dev/null); workspace=${worksp
 is_profile() { [[ -n $1 && -n $workspace && -d $workspace/profiles/$1 ]]; }
 me=${HC_TERMINAL_ID:-}
 full="" sid="" name="" ticket="" note="" tfile="" fetched=""
+# Overrides of the profile's defaults, from the "New agent tab" dialog (cmd+shift+T); not passed on to claude.
+#   --space-mcp a,b          the MCP servers to load, by name from <workspace>/mcp.json and the profile's mcp.json
+#   --space-strict-mcp on|off  only those servers (on), or also the user's, project's and claude.ai ones (off)
+#   --space-plugins x,y      the installed Claude plugins to turn on (name@marketplace); the others are turned off
+#   --space-skills on|off    the profile's skills/
+#   --space-deny a,b         tool rules that replace the mcp__* ones of the profile's permissions.deny: servers and
+#                            claude.ai connectors that stay off (mcp__claude_ai_Miro, mcp__estate-atlas)
+ov_mcp="" ov_mcp_set=false ov_strict="" ov_plugins="" ov_plugins_set=false ov_skills="" ov_deny="" ov_deny_set=false rest=()
+while (( $# )); do
+  case $1 in
+    --space-mcp) ov_mcp=${2:-} ov_mcp_set=true; shift 2 || shift ;;
+    --space-strict-mcp) ov_strict=${2:-}; shift 2 || shift ;;
+    --space-plugins) ov_plugins=${2:-} ov_plugins_set=true; shift 2 || shift ;;
+    --space-skills) ov_skills=${2:-}; shift 2 || shift ;;
+    --space-deny) ov_deny=${2:-} ov_deny_set=true; shift 2 || shift ;;
+    *) rest+=("$1"); shift ;;
+  esac
+done
+set -- ${rest[@]+"${rest[@]}"}
 if [[ -n $me ]]; then
   sid=$(hc get "$me" --json 2>/dev/null | jq -r '.labels["herdr.space"] // empty')
   [[ -n $sid ]] && full=$(herdr-app ls 2>/dev/null | jq -r --arg id "$sid" '.spaces[] | select(.id==$id) | .name')
@@ -151,41 +170,69 @@ fi
 [[ -n ${tblock:-} ]] && note+="
 $tblock"
 [[ -n $note ]] && args+=(--append-system-prompt "$note")
-if [[ -n $name ]]; then
-  # The workspace's profile gives the instructions, settings, skills and MCP servers: the ones herdr.json
-  # "mcp" names from <workspace>/mcp.json, plus the profile's own mcp.json. With "strictMcp": true those
-  # servers are the only ones, else they come on top of the usual set.
-  ws=$workspace/profiles/$name
-  mcps=()
-  if [[ $(opt '.mcp | type') == array ]]; then
-    gen=${bin%/*}/.cache/mcp/$name.json; mkdir -p "${gen%/*}"
-    if jq --slurpfile p "$hj" '.mcpServers as $all | {mcpServers: ($p[0].mcp | map({key: ., value: $all[.]}) | map(select(.value)) | from_entries)}' \
-        "$workspace/mcp.json" > "$gen" 2>/dev/null; then
-      mcps+=("$gen")
-      missing=$(jq -r --slurpfile p "$hj" '.mcpServers as $all | $p[0].mcp[] | select($all[.] == null)' "$workspace/mcp.json" | tr '\n' ' ')
-      [[ -n $missing ]] && fail "not in $(tilde "$workspace")/mcp.json: $missing"
-    else
-      fail "could not read MCP servers from $(tilde "$workspace")/mcp.json"
-    fi
+# The workspace's profile gives the instructions, settings, skills and MCP servers: the ones herdr.json "mcp" names
+# from <workspace>/mcp.json, plus the profile's own mcp.json. With "strictMcp": true those servers are the only ones,
+# else they come on top of the usual set. The --space-* options above override each of these.
+ws=""; [[ -n $name ]] && ws=$workspace/profiles/$name
+# Files the overrides generated for earlier sessions (each read once, at its start).
+find "${bin%/*}/.cache/mcp" "${bin%/*}/.cache/settings" -name 'launch-*' -mtime +1 -delete 2>/dev/null
+pmcp=""; [[ -n $ws && -f $ws/mcp.json ]] && pmcp=$ws/mcp.json
+wmcp=""; [[ -n $workspace && -f $workspace/mcp.json ]] && wmcp=$workspace/mcp.json
+want=()
+if $ov_mcp_set; then
+  IFS=, read -ra want <<<"$ov_mcp"
+else
+  [[ $(opt '.mcp | type') == array ]] && while IFS= read -r m; do want+=("$m"); done < <(opt '.mcp[]')
+  [[ -n $pmcp ]] && while IFS= read -r m; do want+=("$m"); done < <(jq -r '.mcpServers // {} | keys[]' "$pmcp" 2>/dev/null)
+fi
+strict=$ov_strict
+[[ -z $strict ]] && { [[ $(opt '.strictMcp // false') == true ]] && strict=on || strict=off; }
+if (( ${#want[@]} )) || [[ $strict == on ]]; then
+  key=${name:-none}; $ov_mcp_set && key=launch-$$
+  gen=${bin%/*}/.cache/mcp/$key.json; mkdir -p "${gen%/*}"
+  if jq -n --slurpfile w "${wmcp:-/dev/null}" --slurpfile p "${pmcp:-/dev/null}" \
+      '(($w[0].mcpServers // {}) + ($p[0].mcpServers // {})) as $all
+       | {mcpServers: ($ARGS.positional | map(select(. != "" and $all[.] != null)) | map({key: ., value: $all[.]}) | from_entries)}' \
+      --args -- ${want[@]+"${want[@]}"} > "$gen" 2>/dev/null; then
+    missing=$(jq -rn --slurpfile g "$gen" '$ARGS.positional[] | select(. != "" and $g[0].mcpServers[.] == null)' --args -- ${want[@]+"${want[@]}"} | tr '\n' ' ')
+    [[ -n $missing ]] && fail "MCP servers not found: $missing"
+    [[ $strict == on ]] && args+=(--strict-mcp-config)
+    args+=(--mcp-config "$gen")
+  else
+    fail "could not read MCP servers from $(tilde "${wmcp:-$workspace}")"
   fi
-  [[ -f $ws/mcp.json ]] && mcps+=("$ws/mcp.json")
-  if (( ${#mcps[@]} )); then
-    [[ $(opt '.strictMcp // false') == true ]] && args+=(--strict-mcp-config)
-    args+=(--mcp-config "${mcps[@]}")
-  fi
-  # A workspace whose profile.sh already applied a profile (CLAUDE.local.md, .claude/) brings its own.
-  [[ -L $PWD/CLAUDE.local.md ]] && ws=""
-  [[ -n $ws && -f $ws/settings.json ]] && args+=(--settings "$ws/settings.json")
-  [[ -n $ws && -f $ws/AGENTS.md ]] && args+=(--append-system-prompt-file "$ws/AGENTS.md")
-  if [[ -n $ws && -d $ws/skills ]]; then
+fi
+# A workspace whose profile.sh already applied a profile (CLAUDE.local.md, .claude/) brings its own.
+[[ -L $PWD/CLAUDE.local.md ]] && ws=""
+sfile=""; [[ -n $ws && -f $ws/settings.json ]] && sfile=$ws/settings.json
+if $ov_plugins_set || $ov_deny_set; then
+  # The profile's settings with enabledPlugins set for every installed plugin (and any named one), and/or the mcp__*
+  # deny rules replaced.
+  inst=$HOME/.claude/plugins/installed_plugins.json; [[ -f $inst ]] || inst=/dev/null
+  gs=${bin%/*}/.cache/settings/launch-$$.json; mkdir -p "${gs%/*}"
+  jq -n --slurpfile s "${sfile:-/dev/null}" --slurpfile i "$inst" \
+      --arg on "$ov_plugins" --argjson pl "$ov_plugins_set" --arg deny "$ov_deny" --argjson dn "$ov_deny_set" \
+    '($on | split(",") | map(select(. != ""))) as $on | ($deny | split(",") | map(select(. != ""))) as $deny
+     | ($s[0] // {}) as $base | $base
+     | if $pl then .enabledPlugins = (($base.enabledPlugins // {}) + ((((($i[0].plugins // {}) | keys) + $on) | unique)
+         | map({key: ., value: (. as $k | $on | index($k) != null)}) | from_entries)) else . end
+     | if $dn then .permissions.deny = ((($base.permissions.deny // []) | map(select(startswith("mcp__") | not))) + $deny) else . end' \
+    > "$gs" 2>/dev/null && sfile=$gs
+fi
+[[ -n $sfile ]] && args+=(--settings "$sfile")
+if [[ -n $ws ]]; then
+  [[ -f $ws/AGENTS.md ]] && args+=(--append-system-prompt-file "$ws/AGENTS.md")
+  if [[ -d $ws/skills && $ov_skills != off ]]; then
     # Skills load from a plugin: a small generated one whose skills/ points at the workspace's.
     wp=${bin%/*}/.cache/plugins/$name; mkdir -p "$wp/.claude-plugin"
     [[ -f $wp/.claude-plugin/plugin.json ]] || printf '%s\n' "{ \"name\": \"$name-workspace\", \"description\": \"Skills from $ws\" }" > "$wp/.claude-plugin/plugin.json"
     [[ $(readlink "$wp/skills") == "$ws/skills" ]] || { rm -rf "$wp/skills"; ln -s "$ws/skills" "$wp/skills"; }
     args+=(--plugin-dir "$wp")
   fi
-  say "claude profile: $name${ws:+ (+ $(tilde "$ws"))}"
 fi
+[[ -n $name ]] && say "claude profile: $name${ws:+ (+ $(tilde "$ws"))}"
+{ $ov_mcp_set || [[ -n $ov_strict ]] || $ov_plugins_set || [[ -n $ov_skills ]] || $ov_deny_set; } && \
+  say "overrides: mcp=${want[*]:-none} strict=$strict$($ov_plugins_set && printf ' plugins=%s' "${ov_plugins:-none}")${ov_skills:+ skills=$ov_skills}$($ov_deny_set && printf ' off=%s' "${ov_deny:-none}")"
 # Session: resume the one this terminal last ran when it was lost to a crash, reboot or core restart
 # (its claude.session label survived, see the ~/.zshrc block), else start a new one with a known id.
 session=""
