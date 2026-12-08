@@ -24,5 +24,14 @@
       }
     ],
     "recent": true
+  },
+  "tabs": {
+    "enabled": true,
+    "repoButton": true,
+    "panels": [
+      "graph",
+      "bots",
+      "ticket"
+    ]
   }
 }

@@ -14,6 +14,7 @@ Spaces started from workspace profiles, and their ticket workspaces, in one mod.
 | `panel` | the Ticket panel (Jira card, pull requests with CI); with `bar: true` its status-bar chip |
 | `repos` | the `Repo:` picker: points the Git and Files panels at a repo, opens it in VS Code |
 | `teardown` | "Remove ticket workspace" |
+| `tabs` | the tab bar: Herdr's own, plus a `Repo:` button, Git / Bots / Ticket panel buttons (each only when the layout has that panel) and a × that keeps the space; settings `tabs` turns these off (`"enabled": false`: all of them) |
 
 ## OpenRig
 
@@ -39,6 +40,19 @@ switches the layout: one you pick by hand stays until you move to another space.
 | `bkt` (logged in), `timeout` (GNU coreutils) | pull requests on Bitbucket Data Center | optional |
 | opener and clipboard: macOS `open`, `pbcopy`; Linux `xdg-open`, `wl-copy` or `xclip`; Windows `rundll32`, PowerShell | opening links, copying the ticket key | yes |
 | VS Code (on Linux and Windows its `code` launcher on the PATH) | the `Repo:` picker's "VS Code" button | optional |
+
+### Other mods
+
+Herdr has no mod dependencies: `mod.json` can't declare one, and nothing installs or loads another mod for this one.
+The views find the mods below at run time, through the layout, and leave out what needs a missing one. Install each
+by copying its folder to `~/.config/herdr-app/mods/` and adding its block to the layout.
+
+| Mod | Source | Used by | Without it |
+|---|---|---|---|
+| `git-graph` | [oto313/herdr-git-graph](https://github.com/oto313/herdr-git-graph) (its `mods/git-graph/`) | tab bar's Git button (`panel-body` child `graph`); the `Repo:` picker points it at the picked repo | no Git button; the `Repo:` pick still moves the `files` panel |
+| `herdr-bots` | not published | tab bar's Bots button (`panel-body` child `bots`) | no Bots button |
+| `files`, `changes`, `menu`, `new-menu`, `pane`, `workspace-chrome` | shipped with Herdr | tab bar (panels, tab menu, + menu, icons) | always there |
+| OpenRig's `rig` layout | `rig` CLI | switching to the Rig view per space ([OpenRig](#openrig)) | no switching |
 
 ## ~/.config/herdr-app/data/space-profiles/settings.json
 Each person's own settings; the mod folder holds none, so it can be copied as is. Herdr keeps each mod's data under `data/<mod>/`; start from `settings.example.json`.

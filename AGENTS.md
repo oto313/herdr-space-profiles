@@ -39,6 +39,9 @@ that is set). Start from `settings.example.json` and ask the person for each val
 | `tickets.groups` | the ticket dialog's suggestions | optional; list of `{name, jql}`, shown first in this order, each ticket under its first group (default: `Mine`, the person's open tickets); a group other than the person's own shows its name as a tag |
 | `tickets.recent`, `tickets.perGroup` | same | optional; add recently viewed tickets after the groups (default `true`); at most this many tickets per group (default 25) |
 | `bin.days` | the sidebar's bin | optional; days a space stays in the bin before it is closed for good (default 5, `0`: never) |
+| `tabs.enabled` | the tab bar (role `tabs`) | optional; `false` turns off every extra below, leaving a bar like Herdr's own (default `true`) |
+| `tabs.repoButton` | same | optional; the `Repo:` button and the Git/Files panels following its pick (default `true`) |
+| `tabs.panels` | same | optional; extra panel buttons, any of `graph`, `bots`, `ticket` (default all three). A button shows only when the layout's `panel-body` stack has a child with that id |
 | `bash` | Windows only | path of the bash that runs the `bin/` scripts (default `C:/Program Files/Git/bin/bash.exe`) |
 
 Leave out `stash` without Bitbucket Data Center.
@@ -70,6 +73,8 @@ the ones the person wants to their layout (`~/.config/herdr-app/layouts/<name>.j
 { "id": "ticket", "content": { "mod": "space-profiles", "props": { "role": "panel" } } }
 // status row: the ticket chip
 { "id": "ticket-status", "type": "block", "content": { "mod": "space-profiles", "props": { "role": "panel", "bar": true } } }
+// tab bar: replaces the stock "tabs" block (Repo: button, Git/Bots/Ticket panel buttons, × keeps the space)
+{ "id": "tabs", "type": "block", "content": { "mod": "space-profiles", "props": { "role": "tabs" } }, "size": { "px": 42 }, "window_drag": true }
 ```
 
 Keys in `~/.config/herdr-app/keys.json` (`global`):
@@ -91,7 +96,10 @@ themselves.
 The palette gets "Remove ticket workspace" from `mod.json`; it is handled by the sidebar block, so it works only in
 a layout that shows the `spaces` role.
 
-Other mods these views work with (optional):
+Other mods these views work with (optional; Herdr has no mod dependencies, so each is found at run time and left out
+when missing):
+- The tab bar (role `tabs`) shows a Git button for a `panel-body` child `graph` (git-graph mod) and a Bots button for
+  a child `bots` (herdr-bots mod), each only when the layout has that child.
 - The `Repo:` picker (role `repos`) opens from a tab-bar button: `openOverlay({ mod: "space-profiles", kind: "popup",
   width: 380, height: 480, props: { role: "repos" } })`. It points the layout blocks `graph` (git-graph mod) and
   `files` at the picked repo through their `props.folder`; a block whose mod ignores `props.folder` keeps following

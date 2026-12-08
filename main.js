@@ -11,11 +11,12 @@ import { OpenRigSpace, toggleOpenrig } from "./openrig.js";
 import { SpaceMenu } from "./space-menu.js";
 import { BinDelete } from "./bin-delete.js";
 import { FolderName } from "./folder-name.js";
+import { TabBar } from "./tabs.js";
 
 // One mod, several roles (props.role): the sidebar's spaces list, the new-space menu, the Jira key dialog,
-// the ticket panel and its status-bar chip (props.bar), the Repo: picker and the teardown dialog.
+// the ticket panel and its status-bar chip (props.bar), the Repo: picker, the teardown dialog and the tab bar.
 // No role is the new-space menu: `mod.open` (cmd+N) passes no props.
-const ROLES = { spaces: Spaces, "space-menu": SpaceMenu, "bin-delete": BinDelete, "folder-name": FolderName, "ticket-key": SpaceTicket, "custom-folder": SpaceFolder, panel: TicketPanel, repos: TicketRepos, teardown: TicketTeardown };
+const ROLES = { spaces: Spaces, "space-menu": SpaceMenu, "bin-delete": BinDelete, "folder-name": FolderName, "ticket-key": SpaceTicket, "custom-folder": SpaceFolder, panel: TicketPanel, repos: TicketRepos, teardown: TicketTeardown, tabs: TabBar };
 
 export default class SpaceProfiles extends View {
   init(p, cx) {
