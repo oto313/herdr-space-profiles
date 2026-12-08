@@ -26,6 +26,7 @@ import { settings, scriptArgv, json, path } from "./lib.js";
 
 const MAX_RECENT = 8;
 const DEFAULT_PRESETS = [
+  { name: "Fable", args: "--model fable" },
   { name: "Opus", args: "--model opus" },
   { name: "Sonnet", args: "--model sonnet" },
   { name: "Plan mode", args: "--permission-mode plan" },
