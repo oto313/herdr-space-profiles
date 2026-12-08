@@ -38,7 +38,7 @@ that is set). Start from `settings.example.json` and ask the person for each val
 | `stash.bots` | PR comment counts | accounts whose replies don't count as comments waiting on the person (`svc_*` always skipped) |
 | `tickets.groups` | the ticket dialog's suggestions | optional; list of `{name, jql}`, shown first in this order, each ticket under its first group (default: `Mine`, the person's open tickets); a group other than the person's own shows its name as a tag |
 | `tickets.recent`, `tickets.perGroup` | same | optional; add recently viewed tickets after the groups (default `true`); at most this many tickets per group (default 25) |
-| `launch.presets` | the "New agent tab" dialog | optional; `[{name, args}]` chips that fill its arguments (default Fable, Opus, Sonnet, Plan mode, Resume…) |
+| `launch.presets` | the "New agent tab" dialog | optional; `[{name, args}]` chips that fill its arguments (default Plan mode); the model has its own row (Default, Fable, Opus, Sonnet, Haiku) |
 | `bin.days` | the sidebar's bin | optional; days a space stays in the bin before it is closed for good (default 5, `0`: never) |
 | `tabs.enabled` | the tab bar (role `tabs`) | optional; `false` turns off every extra below, leaving a bar like Herdr's own (default `true`) |
 | `tabs.repoButton` | same | optional; the `Repo:` button and the Git/Files panels following its pick (default `true`) |

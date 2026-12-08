@@ -26,12 +26,10 @@ import { settings, scriptArgv, json, path } from "./lib.js";
 
 const MAX_RECENT = 8;
 const DEFAULT_PRESETS = [
-  { name: "Fable", args: "--model fable" },
-  { name: "Opus", args: "--model opus" },
-  { name: "Sonnet", args: "--model sonnet" },
   { name: "Plan mode", args: "--permission-mode plan" },
-  { name: "Resume…", args: "--resume" },
 ];
+// The Model row: null is the profile's or Claude's own default; the others go out as --model <alias>.
+const MODELS = [[null, "Default"], ["fable", "Fable"], ["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]];
 const recentFile = () => `${appHome()}/data/space-profiles/launch-recent.json`;
 const parse = (s) => { try { const v = JSON.parse(s ?? "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string" && x.trim()) : []; } catch { return []; } };
 const keys = (o) => (o && typeof o === "object" && !Array.isArray(o) ? Object.keys(o) : []);
@@ -100,12 +98,12 @@ async function spaceDefaults(workspace) {
 export class LaunchAgent {
   init(_props, cx) {
     this.d = null;          // the space's defaults, once read
-    this.mcp = new Set(); this.othersOn = new Set(); this.enabled = new Set(); this.skills = true; this.chrome = false;
+    this.mcp = new Set(); this.othersOn = new Set(); this.enabled = new Set(); this.skills = true; this.chrome = false; this.model = null;
     this.presets = DEFAULT_PRESETS;
     this.recent = [];
     this.recentRaw = null;
     this.focus = "args";
-    this.args = InputState.new({ placeholder: "More arguments, e.g. --model opus" });
+    this.args = InputState.new({ placeholder: "More arguments, e.g. --permission-mode plan" });
     for (const [name, input] of [["args", this.args]]) {
       input.on("change", (_e, cx) => cx.notify());
       input.on("submit", () => this.submit());
@@ -151,7 +149,9 @@ export class LaunchAgent {
       const recent = [text, ...this.recent.filter((a) => a !== text)].slice(0, MAX_RECENT);
       writeTextFile(recentFile(), JSON.stringify(recent, null, 2) + "\n", this.recentRaw).catch(() => null);
     }
-    scriptArgv("claude-space", ...this.overrides(), ...words).then((argv) => run("tab.new", { argv }));
+    // A --model typed in the arguments wins over the Model row.
+    const model = this.model && !words.some((w) => w === "--model" || w.startsWith("--model=")) ? ["--model", this.model] : [];
+    scriptArgv("claude-space", ...this.overrides(), ...model, ...words).then((argv) => run("tab.new", { argv }));
   }
 
   toggle(set, k, cx) { if (set.has(k)) set.delete(k); else set.add(k); cx.notify(); }
@@ -187,10 +187,11 @@ export class LaunchAgent {
       .child(s);
     const fill = (args) => (_e, cx) => { this.args.set_value(args); this.args.focus(); cx.notify(); };
     const known = new Set(this.presets.map((p) => p.args.trim()));
-    const chips = [...this.presets.map((p) => [p.name, p.args]), ...this.recent.filter((a) => !known.has(a.trim())).map((a) => [a, a])];
+    const chips = [...this.presets.map((p) => [p.name, p.args]), ...this.recent.filter((a) => !known.has(a.trim()) && !/^--model[ =]\S+$/.test(a.trim())).map((a) => [a, a])];
     const sub = !d ? "Reading this space's defaults…"
       : d.profile ? `Profile ${d.profile}${d.ticket ? ` · ticket ${d.ticket}` : ""} · ${d.space}` : `No profile · ${d.space}`;
-    const preview = bad ? "A quote is not closed." : over.length ? `Overrides: ${over.join(" ")}` : "Same as cmd+T, plus the arguments below.";
+    const sent = [...over, ...(this.model ? ["--model", this.model] : [])];
+    const preview = bad ? "A quote is not closed." : sent.length ? `Changes: ${sent.join(" ")}` : "Same as cmd+T, plus the arguments below.";
 
     const body = v_flex().flex_1().min_h(0).overflow_y_scrollbar().text_size(12.3);
     if (d) {
@@ -225,6 +226,17 @@ export class LaunchAgent {
         .child(div().text_size(11).text_color(t.dim).child("Esc")))
       .child(div().pt(3).text_size(11.5).text_color(t.dim).truncate().child(sub))
       .child(body)
+      .child(div().pt(12).pb(6).text_size(11.5).text_color(t.dim).child("Model"))
+      .child(h_flex().w_full().p(3).gap(3).rounded(9).border_1().border_color(t.input).bg(t.background)
+        .children(MODELS.map(([id, label]) => {
+          const on = this.model === id;
+          return h_flex().id(`model-${id ?? "default"}`).flex_1().h(28).rounded(7).items_center().justify_center()
+            .text_size(12.3).cursor_pointer()
+            .when(on, (el) => el.bg(t.solid).text_color(t.solid_foreground).font_medium())
+            .when(!on, (el) => el.text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground)))
+            .on_click((_e, cx) => { this.model = id; cx.notify(); })
+            .child(label);
+        })))
       .child(div().pt(10).pb(6).text_size(11.5).text_color(t.dim).child("Arguments"))
       .child(field(this.args, "args"))
       .child(h_flex().pt(6).gap(5).flex_wrap().children(chips.map(([name, args], i) => chip(`la-chip-${i}`, name, fill(args)))))
