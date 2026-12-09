@@ -10,7 +10,7 @@ import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { spaces, machines, panes, terminals, agents, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, notify, home } from "herdr";
 import { openrigInstalled, openrigSpaces, toggleOpenrig } from "./openrig.js";
 import { binned, restore, ago, askDelete, BIN_DAYS } from "./bin.js";
-import { settings, bin as script, runScript, scriptArgv } from "./lib.js";
+import { settings, runScript, scriptArgv, isWindows, promptLine, endProcess, endLauncherClaude } from "./lib.js";
 import { ownWorkspace } from "./bin-delete.js";
 import { homeSpace, ensureHome, progressTab } from "./home.js";
 import { dirs, dirOf, setDir, askDirName, claimNew, pin } from "./dirs.js";
@@ -258,9 +258,12 @@ export class Spaces {
       if (!session || !l["herdr.space"] || bin[l["herdr.space"]] || this.tending.has(t.address)) continue;
       if (!sp.some((s) => s.id === l["herdr.space"])) continue;
       this.tending.add(t.address);
-      // The launcher, typed at the terminal's shell, resumes the session its claude.session label names.
+      // The launcher, typed at the terminal's shell, resumes the session its claude.session label names. On
+      // Windows park ended claude hard (taskkill), so the terminal still shows the status claude last reported;
+      // when that was "blocked" (a permission prompt), hc send would refuse to type without --force.
       hc(["label", t.address, `claude.session=${session}`, "claude.parked="])
-        .then(() => hc(["send", t.address, `'${script("claude-space")}'`]))
+        .then(() => promptLine(t.address, "claude-space"))
+        .then((line) => hc(["send", ...(isWindows() ? ["--force"] : []), t.address, line]))
         .catch(() => null)
         .then(() => this.tending.delete(t.address));
     }
@@ -277,10 +280,11 @@ export class Spaces {
     if (!session || !fg?.pid) return;
     const argv = fg.argv ?? [];
     const launcher = argv.some((a) => /[\/\\]claude-space$/.test(a));
-    const bare = !launcher && /(^|[\/\\])claude$/.test(argv[0] ?? "");
+    // Windows names it claude.exe.
+    const bare = !launcher && /(^|[\/\\])claude(\.exe)?$/i.test(argv[0] ?? "");
     if (!launcher && !bare) return;
     await hc(["label", address, `claude.parked=${session}`, ...(bare ? ["claude.session="] : [])]);
-    const killed = await exec(launcher ? "pkill" : "kill", launcher ? ["-TERM", "-P", String(fg.pid)] : ["-TERM", String(fg.pid)]).catch(() => null);
+    const killed = await (launcher ? endLauncherClaude(fg.pid) : endProcess(fg.pid)).catch(() => null);
     if (killed?.code !== 0) await hc(["label", address, "claude.parked=", ...(bare ? [`claude.session=${session}`] : [])]);
   }
 

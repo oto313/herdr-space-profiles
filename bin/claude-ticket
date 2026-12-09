@@ -4,6 +4,7 @@
 # Fetches with the Jira REST API (site and user from ~/.config/herdr-app/data/space-profiles/settings.json "jira", token from jira-token); if that
 # fails, through Claude's Atlassian MCP; if both fail, the last snapshot is used.
 set -uo pipefail
+. "$(dirname "$0")/platform.sh"
 bin=$(cd "$(dirname "$0")" && pwd -P)
 key=$(printf '%s' "${1:-}" | tr a-z A-Z)
 [[ $key =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]] || { echo "usage: claude-ticket KEY [--refresh]" >&2; exit 2; }
@@ -51,7 +52,7 @@ Output ONLY a markdown document, nothing before or after it, in exactly this sha
 Leave out any section that would be empty.
 If the issue cannot be fetched, output exactly: FETCH FAILED: <reason>" > "$tmp" 2>/dev/null
 if head -1 "$tmp" | grep -q "^# $key"; then
-  sed -n "/^# $key/,\$p" "$tmp" | sed '/deprecated V1 endpoint/,$d' > "$file"
+  sed -n "/^# $key/,\$p" "$tmp" | sed '/deprecated V1 endpoint/,$d' | tr -d '\r' > "$file"
   echo "$file"
 elif [[ -s $file ]]; then
   echo "claude-ticket: fetch failed, using the snapshot from $(date -r "$file" '+%Y-%m-%d %H:%M')" >&2; echo "$file"

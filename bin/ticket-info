@@ -4,6 +4,7 @@
 # ticket-info KEY --transition ID    moves KEY through transition ID, then prints the card again
 # Uses the Jira REST API with site and user from ~/.config/herdr-app/data/space-profiles/settings.json "jira", token from jira-token.
 set -uo pipefail
+. "$(dirname "$0")/platform.sh"
 bin=$(cd "$(dirname "$0")" && pwd -P)
 key=$(printf '%s' "${1:-}" | tr a-z A-Z)
 [[ $key =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]] || { echo "usage: ticket-info KEY [--transition ID]" >&2; exit 2; }

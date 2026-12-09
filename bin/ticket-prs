@@ -10,6 +10,7 @@
 #   GitHub through `gh`; Stash through the `bkt` CLI (`bkt api`, its own login; ~/.config/herdr-app/data/space-profiles/settings.json "stash":
 #   {host, context?}).
 set -uo pipefail
+. "$(dirname "$0")/platform.sh"
 WS=${1%/}
 conf=${HERDR_APP_HOME:-$HOME/.config/herdr-app}/data/space-profiles/settings.json
 shost=$(jq -r '.stash.host // empty' "$conf" 2>/dev/null)
@@ -20,7 +21,7 @@ sbots=$(jq -c '.stash.bots // []' "$conf" 2>/dev/null || echo '[]')
 bktapi() { timeout 15 bkt api ${sctx:+-c "$sctx"} "$@" 2>&1; }
 # Who "I" am on each host, so threads I started myself don't count as review comments to address.
 me_gh=$(gh api user -q .login 2>/dev/null || true)
-me_bkt=$(timeout 10 bkt auth status 2>/dev/null | awk '/user:/ {print $2; exit}' || true)
+me_bkt=$(timeout 10 bkt auth status 2>/dev/null | tr -d '\r' | awk '/user:/ {print $2; exit}' || true)
 
 one() { # <repo dir> → one JSON object, or nothing when the branch has no work
   local dir=$1 name=${1##*/} branch url ahead pushed host="other" slug="" proj="" rname="" web=""

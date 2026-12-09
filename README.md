@@ -36,7 +36,7 @@ switches the layout: one you pick by hand stays until you move to another space.
 | `git` | repo status, ticket worktrees | yes |
 | `claude` (Claude Code) | the sessions a space starts; Jira fallback through its Atlassian MCP | yes |
 | `curl` | Jira REST API | for tickets |
-| Jira API token store: `JIRA_API_TOKEN`, macOS `security` or Linux `secret-tool` | Jira REST API (`bin/jira-token`) | for tickets |
+| Jira API token store: `JIRA_API_TOKEN`, Windows Credential Manager, macOS `security` or Linux `secret-tool` | Jira REST API (`bin/jira-token`) | for tickets |
 | `gh` (logged in) | pull requests on GitHub | optional |
 | `bkt` (logged in), `timeout` (GNU coreutils) | pull requests on Bitbucket Data Center | optional |
 | opener and clipboard: macOS `open`, `pbcopy`; Linux `xdg-open`, `wl-copy` or `xclip`; Windows `rundll32`, PowerShell | opening links, copying the ticket key | yes |
@@ -58,7 +58,8 @@ by copying its folder to `~/.config/herdr-app/mods/` and adding its block to the
 ## ~/.config/herdr-app/data/space-profiles/settings.json
 Each person's own settings; the mod folder holds none, so it can be copied as is. Herdr keeps each mod's data under `data/<mod>/`; start from `settings.example.json`.
 - `workspace`: the checkout whose `profiles/<name>/` folders are the templates (and where spaces start).
-- `jira`: `site`, `user`, `keychainService` (the Keychain entry holding the API token) for fetching tickets.
+- `jira`: `site`, `user`, `keychainService` (the Keychain entry, Secret Service attribute or Windows Credential Manager
+  generic credential holding the API token; on Windows one named `https://<site>/` is found too) for fetching tickets.
 - `bash` (Windows only): the bash that runs the `bin/` scripts; default Git for Windows' `C:/Program Files/Git/bin/bash.exe`.
 - `stash` (optional): `host` and `context` of the `bkt` CLI for Bitbucket Data Center pull requests, and `bots`:
   accounts whose replies don't count as review comments waiting on you (besides `svc_*`).
@@ -86,3 +87,12 @@ Each person's own settings; the mod folder holds none, so it can be copied as is
 ## bin/
 `claude-space` (the launcher), `claude-ticket` (Jira → `~/.claude/tickets/<KEY>.md`), `ticket-workspace` (worktrees),
 `ticket-search` (the ticket dialog's suggestions and autocomplete: your open and recently viewed tickets, or a Jira search).
+
+## Windows
+The `bin/` scripts run in Git for Windows' bash; `bin/platform.sh` evens out what differs there: the native `jq.exe`
+gets `-b` (it writes CRLF otherwise), and paths are compared in git's `C:/…` form. A profile's `skills/` is linked into
+its generated plugin with a directory junction (symlinks need Developer Mode), and the repos' split pane starts Git's
+`bin/bash.exe` (settings `bash`). The Jira token can live in the Credential Manager (`bin/wincred-read.ps1` reads it).
+Herdr runs a tab's program inside PowerShell, whose prompt stays when the launcher ends. Moving a space to the bin ends
+its `claude.exe` with `taskkill` (Windows has no signals); restoring types `& '<bash.exe>' '<claude-space>'` at that
+PowerShell prompt.

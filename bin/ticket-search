@@ -19,6 +19,7 @@
 #   }
 # A group's JQL gets "ORDER BY updated DESC" unless it has its own ORDER BY.
 set -uo pipefail
+. "$(dirname "$0")/platform.sh"
 bin=$(cd "$(dirname "$0")" && pwd -P)
 data=${HERDR_APP_HOME:-$HOME/.config/herdr-app}/data/space-profiles
 conf=$data/settings.json

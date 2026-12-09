@@ -1,0 +1,2 @@
+# The bin/ scripts run in bash, also on Windows: keep them LF whatever core.autocrlf says.
+bin/* text eol=lf

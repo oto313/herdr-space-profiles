@@ -6,11 +6,16 @@
 # Profiles: <workspace>/profiles/<name>/ (AGENTS.md, settings.json, skills/, herdr.json), the workspace
 # named in ~/.config/herdr-app/data/space-profiles/settings.json. See ../README.md.
 bin=$(cd "$(dirname "$0")" && pwd -P)
+. "$bin/platform.sh"
 say() { printf '\033[90m%s\033[0m\n' "$*"; }
 fail() { printf '\033[31m%s\033[0m\n' "$*"; }
-tilde() { case $1 in "$HOME"*) printf '~%s' "${1#"$HOME"}" ;; *) printf '%s' "$1" ;; esac; }
+home_native=$(native_path "$HOME")
+tilde() { case $1 in "$HOME"*) printf '~%s' "${1#"$HOME"}" ;; "$home_native"*) printf '~%s' "${1#"$home_native"}" ;; *) printf '%s' "$1" ;; esac; }
+# A path from the settings or herdr.json: "~" expanded, in the native form (C:/… on Windows).
+expand() { local p=${1/#\~/$HOME}; native_path "$p"; }
+is_absolute() { [[ $1 == /* || $1 == \~* || $1 =~ ^[A-Za-z]:[\\/] ]]; }
 conf=${HERDR_APP_HOME:-$HOME/.config/herdr-app}/data/space-profiles/settings.json
-workspace=$(jq -r '.workspace // empty' "$conf" 2>/dev/null); workspace=${workspace/#\~/$HOME}
+workspace=$(expand "$(jq -r '.workspace // empty' "$conf" 2>/dev/null)")
 is_profile() { [[ -n $1 && -n $workspace && -d $workspace/profiles/$1 ]]; }
 me=${HC_TERMINAL_ID:-}
 full="" sid="" name="" ticket="" note="" tfile="" fetched=""
@@ -111,9 +116,9 @@ fi
 # The profile's Herdr options: <workspace>/profiles/<name>/herdr.json.
 hj=$workspace/profiles/$name/herdr.json
 opt() { [[ -n $name && -f $hj ]] && jq -r "$1" "$hj" 2>/dev/null; }
-folder=$(opt '.folder // empty'); folder=${folder:-$workspace}; folder=${folder/#\~/$HOME}
+folder=$(opt '.folder // empty'); folder=$(expand "${folder:-$workspace}")
 wtdir=$(opt '.worktree | if . == true then "worktrees" elif type == "string" then . else empty end')
-[[ -n $wtdir && $wtdir != /* && $wtdir != \~* ]] && wtdir=$folder/$wtdir; wtdir=${wtdir/#\~/$HOME}
+[[ -n $wtdir ]] && ! is_absolute "$wtdir" && wtdir=$folder/$wtdir; wtdir=$(expand "$wtdir")
 
 # herdr.json "worktree": a ticket gets its own git worktree of the folder in <folder>/worktrees (or the
 # path given), "<KEY>-<summary>", with repo worktrees on feature/<KEY>-… (reused when it exists).
@@ -154,9 +159,14 @@ $tblock" > "$wt/CLAUDE.local.md"
     if [[ -n $rbranch ]]; then
       # New workspace: check the repos out in a split below this pane, so the progress shows.
       setup=("$bin/ticket-workspace" --repos "$folder" "$wt" "$rbranch")
-      # Herdr on Windows starts no script by its #! line and wants Windows paths: bash.exe goes first.
+      # Herdr on Windows starts no script by its #! line and wants Windows paths: bash.exe goes first. Git's
+      # bin/bash.exe (settings "bash", as the views use), not this shell's own $BASH (usr/bin/bash.exe): started
+      # directly, that one has no /usr/bin on its PATH, so not even mkdir or grep.
       pane_argv=("${setup[@]}")
-      command -v cygpath >/dev/null && pane_argv=("$(cygpath -w "$BASH")" "$(cygpath -w "$bin/ticket-workspace")" --repos "$folder" "$wt" "$rbranch")
+      if $on_windows; then
+        win_bash=$(jq -r '.bash // empty' "$conf" 2>/dev/null); win_bash=${win_bash:-$(cygpath -m /)/bin/bash.exe}
+        pane_argv=("$(cygpath -w "$win_bash")" "$(cygpath -w "$bin/ticket-workspace")" --repos "$folder" "$wt" "$rbranch")
+      fi
       pane=$(herdr-app ls 2>/dev/null | jq -r --arg t "$me" '[.spaces[].tabs[].terminals[] | select(.terminal == $t) | .pane][0] // empty')
       if [[ -z $pane ]] || ! herdr-app do pane.split --pane "$pane" --direction down --argv "$(jq -cn '$ARGS.positional' --args -- "${pane_argv[@]}")" >/dev/null 2>&1; then
         ( "${setup[@]}" >/dev/null 2>&1 & ) # no Herdr pane: run it unseen
@@ -175,7 +185,7 @@ $tblock"
 if $home; then
   [[ -n $me ]] && hc label "$me" space-profiles.home=1 >/dev/null 2>&1
   note+="${note:+
-}This is the Herdr home chat: the person changes and steers Herdr from here (mods, layouts, keys, settings, spaces). Herdr's guide is $PWD/AGENTS.md, given below; follow it, and use herdr-app (status, check, shot, do) to look and act."
+}This is the Herdr home chat: the person changes and steers Herdr from here (mods, layouts, keys, settings, spaces). Herdr's guide is $(native_path "$PWD")/AGENTS.md, given below; follow it, and use herdr-app (status, check, shot, do) to look and act."
   [[ -f $PWD/AGENTS.md ]] && args+=(--append-system-prompt-file "$PWD/AGENTS.md")
 fi
 [[ -n $note ]] && args+=(--append-system-prompt "$note")
@@ -235,7 +245,14 @@ if [[ -n $ws ]]; then
     # Skills load from a plugin: a small generated one whose skills/ points at the workspace's.
     wp=${bin%/*}/.cache/plugins/$name; mkdir -p "$wp/.claude-plugin"
     [[ -f $wp/.claude-plugin/plugin.json ]] || printf '%s\n' "{ \"name\": \"$name-workspace\", \"description\": \"Skills from $ws\" }" > "$wp/.claude-plugin/plugin.json"
-    [[ $(readlink "$wp/skills") == "$ws/skills" ]] || { rm -rf "$wp/skills"; ln -s "$ws/skills" "$wp/skills"; }
+    if $on_windows; then
+      # Symlinks need Developer Mode on Windows (Git's ln -s copies instead): a directory junction needs no rights.
+      # rm -rf on a junction removes the link only.
+      [[ -L $wp/skills && $(native_path "$(readlink "$wp/skills")") == "$(native_path "$ws/skills")" ]] ||
+        { rm -rf "$wp/skills"; MSYS_NO_PATHCONV=1 cmd /c mklink /J "$(cygpath -w "$wp/skills")" "$(cygpath -w "$ws/skills")" >/dev/null; }
+    else
+      [[ $(readlink "$wp/skills") == "$ws/skills" ]] || { rm -rf "$wp/skills"; ln -s "$ws/skills" "$wp/skills"; }
+    fi
     args+=(--plugin-dir "$wp")
   fi
 fi
@@ -265,14 +282,20 @@ done
 set -- ${pass[@]+"${pass[@]}"}
 # --continue (a closed ticket space reopened): this folder's newest session, the one claude --continue picks.
 if [[ -z $session ]] && $asked_continue; then
-  newest=$(ls -t ~/.claude/projects/"$(printf '%s' "$PWD" | sed 's/[^A-Za-z0-9]/-/g')"/*.jsonl 2>/dev/null | head -1)
+  # Claude names a folder's project after its path as the OS writes it (C:\Users\… → C--Users-…).
+  proj=$PWD; $on_windows && proj=$(cygpath -w "$PWD")
+  newest=$(ls -t ~/.claude/projects/"$(printf '%s' "$proj" | sed 's/[^A-Za-z0-9]/-/g')"/*.jsonl 2>/dev/null | head -1)
   [[ -n $newest ]] && session=$(basename "$newest" .jsonl)
 fi
 if [[ -n $session ]] && ls ~/.claude/projects/*/"$session".jsonl >/dev/null 2>&1 && ! $asked_resume; then
   say "resuming session $session"
   args+=(--resume "$session")
 else
-  session=$( { uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid 2>/dev/null || powershell -NoProfile -Command '[guid]::NewGuid().ToString()'; } | tr -d '\r' | tr A-Z a-z)
+  # Git for Windows' bash has neither uuidgen nor /proc's uuid: a version 4 UUID from /dev/urandom then.
+  session=$( { uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid 2>/dev/null ||
+    { h=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n') &&
+      printf '%s-%s-4%s-%x%s-%s\n' "${h:0:8}" "${h:8:4}" "${h:13:3}" $(( 0x${h:16:1} & 3 | 8 )) "${h:17:3}" "${h:20:12}"; }; } |
+    tr -d '\r' | tr A-Z a-z)
   args+=(--session-id "$session")
 fi
 [[ -n $me ]] && hc label "$me" "claude.session=$session" >/dev/null 2>&1
@@ -282,8 +305,9 @@ rc=$?
 # Left on purpose (exit, Ctrl+D, /exit): nothing to resume. A kill skips this, so the label stays.
 [[ -n $me ]] && hc label "$me" claude.session= >/dev/null 2>&1
 # The space's last terminal: exiting would close its tab and with it the space. Leave a shell here instead,
-# so the space stays (cmd+T starts the next session); close the space itself to remove it.
-if [[ -n $me ]]; then
+# so the space stays (cmd+T starts the next session); close the space itself to remove it. Not on Windows:
+# Herdr runs a tab's program inside PowerShell (-NoExit), whose prompt stays when the launcher ends.
+if [[ -n $me ]] && ! $on_windows; then
   last=$(herdr-app ls 2>/dev/null | jq -r --arg t "$me" \
     '.spaces[] | select(any(.tabs[].terminals[]; .terminal == $t)) | [.tabs[].terminals[]] | length == 1')
   if [[ $last == true ]]; then

@@ -16,7 +16,7 @@ specific to a person or company lives in its settings file and in the workspace'
 | `git` | repo status, ticket worktrees | yes |
 | `claude` (Claude Code) | the sessions a space starts; Jira fallback through its Atlassian MCP | yes |
 | `curl` | Jira REST API | for tickets |
-| Jira API token store: `JIRA_API_TOKEN`, macOS `security` or Linux `secret-tool` | Jira REST API (`bin/jira-token`) | for tickets |
+| Jira API token store: `JIRA_API_TOKEN`, Windows Credential Manager, macOS `security` or Linux `secret-tool` | Jira REST API (`bin/jira-token`) | for tickets |
 | `gh` (logged in) | pull requests on GitHub | optional |
 | `bkt` (logged in), `timeout` (GNU coreutils) | pull requests on Bitbucket Data Center | optional |
 | opener and clipboard: macOS `open`, `pbcopy`; Linux `xdg-open`, `wl-copy` or `xclip`; Windows `rundll32`, PowerShell | opening links, copying the ticket key | yes |
@@ -33,7 +33,7 @@ that is set). Start from `settings.example.json` and ask the person for each val
 |---|---|---|
 | `workspace` | everything | the checkout whose `profiles/<name>/` folders become the new-space menu; `~` allowed |
 | `jira.site`, `jira.user` | ticket spaces, Ticket panel | Atlassian site (`example.atlassian.net`) and the person's Jira login e-mail |
-| `jira.keychainService` | same | name of the stored Jira API token (default `jira-api-token`) |
+| `jira.keychainService` | same | name of the stored Jira API token: Keychain service, Secret Service attribute or Credential Manager target (default `jira-api-token`) |
 | `stash.host`, `stash.context` | PRs on Bitbucket Data Center | host of the Stash server; the `bkt` context logged in to it |
 | `stash.bots` | PR comment counts | accounts whose replies don't count as comments waiting on the person (`svc_*` always skipped) |
 | `tickets.groups` | the ticket dialog's suggestions | optional; list of `{name, jql}`, shown first in this order, each ticket under its first group (default: `Mine`, the person's open tickets); a group other than the person's own shows its name as a tag |
@@ -52,7 +52,8 @@ The Jira API token is a secret: the person stores it themselves; never put it in
 
 | Where | How the person stores it |
 |---|---|
-| `JIRA_API_TOKEN` environment variable | their shell profile or the system environment (Windows, or any OS) |
+| `JIRA_API_TOKEN` environment variable | their shell profile or the system environment (any OS) |
+| Windows Credential Manager (generic credential) | `cmdkey /generic:<jira.keychainService> /user:<jira.user> /pass` (prompts), or Control Panel → Credential Manager → Windows Credentials → Add a generic credential. One named `https://<jira.site>/` is found too |
 | macOS Keychain (`security`) | `security add-generic-password -a <jira.user> -s <jira.keychainService> -w` (prompts) |
 | Linux Secret Service (`secret-tool`) | `secret-tool store --label "Jira API token" service <jira.keychainService> account <jira.user>` (prompts) |
 
@@ -91,7 +92,8 @@ Keys in `~/.config/herdr-app/keys.json` (`global`):
 Both are handled by the sidebar block (role `spaces`). Herdr's own `tab.close` and `pane.close` (the pane header's ×,
 the tab menu's Close, a shell's `exit`) still close the space with its last tab.
 
-On Windows a script doesn't start by its `#!` line: bind `ctrl-n` / `ctrl-t` instead, and put bash first in the argv,
+On Windows a script doesn't start by its `#!` line: bind `ctrl-n` / `ctrl-t` (or `ctrl-shift-n` / `ctrl-shift-t`,
+which leave the shell's own ctrl+N and ctrl+T alone) instead, and put bash first in the argv,
 e.g. `["C:/Program Files/Git/bin/bash.exe", "<app home>/mods/space-profiles/bin/claude-space"]`. The views do this
 themselves.
 

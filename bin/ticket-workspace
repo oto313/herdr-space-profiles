@@ -16,11 +16,27 @@
 #   Refuses (exit 1, removes nothing) when any worktree has uncommitted changes; --force removes them anyway,
 #   and those changes are lost.
 set -uo pipefail
+. "$(dirname "$0")/platform.sh"
+# Paths compared with git's own output (worktree list, rev-parse) must be in its form: C:/… on Windows.
+
+# The ticket summary as a folder-name slug: accents dropped, lowercase, other runs as "-", at most 50 chars
+# cut at a word boundary. Latin letters only; others become "-".
+slugify() {
+  printf '%s\n' "$1" | awk -v table="á a ä a à a â a ã a å a ą a ā a č c ć c ç c ď d đ d é e ě e ë e è e ê e ę e ē e í i ï i ì i î i ī i ľ l ĺ l ł l ň n ń n ñ n ó o ö o ò o ô o õ o ő o ø o ō o ř r ŕ r š s ś s ş s ß ss ť t ţ t ú u ů u ü u ù u û u ű u ū u ý y ÿ y ž z ź z ż z æ ae œ oe Á a Ä a À a Â a Ã a Å a Ą a Ā a Č c Ć c Ç c Ď d Đ d É e Ě e Ë e È e Ê e Ę e Ē e Í i Ï i Ì i Î i Ī i Ľ l Ĺ l Ł l Ň n Ń n Ñ n Ó o Ö o Ò o Ô o Õ o Ő o Ø o Ō o Ř r Ŕ r Š s Ś s Ş s Ť t Ţ t Ú u Ů u Ü u Ù u Û u Ű u Ū u Ý y Ÿ y Ž z Ź z Ż z Æ ae Œ oe" '
+    BEGIN { n = split(table, t, " ") }
+    {
+      s = $0
+      for (i = 1; i < n; i += 2) gsub(t[i], t[i + 1], s)
+      s = tolower(s); gsub(/[^a-z0-9]+/, "-", s); sub(/^-/, "", s); sub(/-$/, "", s)
+      if (length(s) > 50) { s = substr(s, 1, 50); sub(/-[^-]*$/, "", s) }
+      printf "%s", s
+    }'
+}
 
 if [[ ${1:-} == --status || ${1:-} == --remove ]]; then
   mode=$1 force=0
   [[ ${2:-} == --force ]] && { force=1; shift; }
-  WT=${2%/}
+  WT=$(native_path "${2%/}")
   [[ -e $WT/.git ]] || { echo "$WT is not a worktree"; exit 1; }
   MAIN=$(dirname "$(git -C "$WT" rev-parse --path-format=absolute --git-common-dir)")
   [[ $WT == "$MAIN" ]] && { echo "$WT is the main checkout, not a ticket workspace"; exit 1; }
@@ -80,23 +96,10 @@ if [[ ${1:-} == --branches ]]; then
 fi
 
 if [[ ${1:-} == --repos ]]; then
-  MAIN=$2 WT=$3 branch=$4
+  MAIN=$(native_path "$2") WT=$(native_path "$3") branch=$4
   KEY=$(grep -oE '[A-Za-z][A-Za-z0-9]*-[0-9]+' <<<"${WT##*/}" | head -1)
   SRC=$MAIN/repositories
   export GIT_SSH_COMMAND="ssh -o ConnectTimeout=10 -o BatchMode=yes"
-  # The ticket summary as a folder-name slug: accents dropped, lowercase, other runs as "-", at most 50 chars
-# cut at a word boundary. Latin letters only; others become "-".
-slugify() {
-  printf '%s\n' "$1" | awk -v table="á a ä a à a â a ã a å a ą a ā a č c ć c ç c ď d đ d é e ě e ë e è e ê e ę e ē e í i ï i ì i î i ī i ľ l ĺ l ł l ň n ń n ñ n ó o ö o ò o ô o õ o ő o ø o ō o ř r ŕ r š s ś s ş s ß ss ť t ţ t ú u ů u ü u ù u û u ű u ū u ý y ÿ y ž z ź z ż z æ ae œ oe Á a Ä a À a Â a Ã a Å a Ą a Ā a Č c Ć c Ç c Ď d Đ d É e Ě e Ë e È e Ê e Ę e Ē e Í i Ï i Ì i Î i Ī i Ľ l Ĺ l Ł l Ň n Ń n Ñ n Ó o Ö o Ò o Ô o Õ o Ő o Ø o Ō o Ř r Ŕ r Š s Ś s Ş s Ť t Ţ t Ú u Ů u Ü u Ù u Û u Ű u Ū u Ý y Ÿ y Ž z Ź z Ż z Æ ae Œ oe" '
-    BEGIN { n = split(table, t, " ") }
-    {
-      s = $0
-      for (i = 1; i < n; i += 2) gsub(t[i], t[i + 1], s)
-      s = tolower(s); gsub(/[^a-z0-9]+/, "-", s); sub(/^-/, "", s); sub(/-$/, "", s)
-      if (length(s) > 50) { s = substr(s, 1, 50); sub(/-[^-]*$/, "", s) }
-      printf "%s", s
-    }'
-}
 
 # Puts <section> (its text in $SECTION) into a CLAUDE.local.md right after its "Branch: " line, between
 # <!-- branches --> markers, replacing an earlier copy.
@@ -196,7 +199,7 @@ $others
   exit 0
 fi
 
-MAIN=$1 BASE=$2 KEY=$3 TYPE=$4 SUMMARY=$5
+MAIN=$(native_path "$1") BASE=$(native_path "$2") KEY=$3 TYPE=$4 SUMMARY=$5
 existing=$(ls -d "$BASE/$KEY" "$BASE/$KEY"-* 2>/dev/null | head -1)
 [[ -n $existing ]] && { echo "$existing"; exit 0; }
 
